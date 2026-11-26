@@ -91,7 +91,7 @@ directory = "Other"
         assert "本机复制 1" in download()
         assert "跳过(已最新) 1" in download()
     assert [row["state"] for row in store.download_queue()] == ["copied", "failed", "done"]
-    relocated = lectures / "slides1_a1.pdf"
+    relocated = lectures / "slides1 (2).pdf"
     assert store.search_downloads("slides") == [str(relocated)]
     assert relocated.read_bytes() == old.read_bytes()
     assert conflict.read_bytes() == b"user"

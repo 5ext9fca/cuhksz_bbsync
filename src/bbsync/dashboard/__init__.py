@@ -19,3 +19,52 @@ def open_dashboard(paths, port=None):
     )
     state = DashboardState(lambda: Store(paths.db_path), now_fn=now_utc, scan_job=job, paths=paths)
     return serve(state, port=port)
+
+
+def discover_or_start(paths, port=None):
+    """Serialize local discovery and publication across CLI and daemon callers."""
+    import http.client
+    import json
+    import time
+
+    from ..daemon import Busy, lock
+
+    paths.ensure_dirs()
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            with lock(paths, "dashboard"):
+                records = sorted(paths.root.glob("dashboard-*.json"))
+                for record in records:
+                    connection = None
+                    try:
+                        actual = int(record.stem.removeprefix("dashboard-"))
+                        if port is not None and actual != port:
+                            continue
+                        expected = json.loads(record.read_text(encoding="utf-8"))
+                        connection = http.client.HTTPConnection("127.0.0.1", actual, timeout=1)
+                        connection.request("GET", "/api/instance")
+                        response = connection.getresponse()
+                        if response.status == 200 and json.loads(response.read(512)) == expected:
+                            return None, actual
+                    except (ValueError, OSError, OverflowError, http.client.HTTPException):
+                        pass
+                    finally:
+                        if connection:
+                            connection.close()
+                    record.unlink(missing_ok=True)
+
+                server, actual = open_dashboard(paths, port)
+                record = paths.root / f"dashboard-{actual}.json"
+                temp = record.with_suffix(".tmp")
+                try:
+                    temp.write_text(json.dumps(server.instance_id), encoding="utf-8")
+                    temp.replace(record)
+                except BaseException:
+                    server.server_close()
+                    raise
+                return server, actual
+        except Busy:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)

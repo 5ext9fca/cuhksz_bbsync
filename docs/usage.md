@@ -1,5 +1,9 @@
 # bbsync 使用指南
 
+## 首次设置
+
+在终端运行 `bbsync setup`，输入账号密码后会验证身份。按回车同步并打开看板，输入 `n` 可稍后运行 `bbsync sync`。使用环境变量或 `--stdin` 提供凭据时，只保存凭据并重置登录状态，脚本可继续调用 `whoami` 和 `sync`。
+
 ## 定时同步
 
 `bbsync daemon` 在前台立即执行同步，每轮结束后默认等待 120 分钟，按 Ctrl+C 停止。同步期间和两轮之间都可以打开常驻看板，默认地址为 `http://127.0.0.1:8765/`。若端口被占用，以启动输出或 `bbsync.log` 中的地址为准。停止 daemon 时看板也会关闭。在 `~/.bbsync/config.toml` 调整同步间隔和看板端口（端口变更在重启后生效）：
@@ -36,7 +40,7 @@ filename_contains = "Lecture"
 directory = "Lectures"
 ```
 
-运行 `bbsync download ECE3200`，文件名包含 `Lecture` 的附件会直接保存到 `~/Course/ECE3200/Lectures/`。可重复添加 `[[rules]]`，按顺序取第一条命中的规则，匹配忽略大小写。未命中的附件保留 Blackboard 文件夹结构。
+运行 `bbsync download ECE3200`，文件名包含 `Lecture` 的附件会直接保存到 `~/Course/ECE3200/Lectures/`。可重复添加 `[[rules]]`，按顺序取第一条命中的规则，匹配忽略大小写。未命中的附件保留 Blackboard 文件夹结构。考试资料也遵循同一规则；如需集中归档，请在该课程的 TOML 中配置目标目录。
 
 `root` 和 `rules` 均可省略。没有指定课程根目录时，使用全局下载目录下的课程子目录。下载命令的 `--dest` 可临时指定这个父目录，分类规则仍然生效。
 
@@ -44,7 +48,7 @@ directory = "Lectures"
 
 ## 本地看板
 
-运行 `bbsync dashboard` 后打开终端显示的本机地址，默认端口为 8765。看板支持手动扫描、标记完成、查看待批改任务和切换日夜主题。
+运行 `bbsync dashboard` 会打开当前数据目录已有的看板并返回终端。没有可用看板时会启动前台服务，按 Ctrl-C 关闭。浏览器未自动打开时可访问终端显示的本机地址，默认端口为 8765。看板支持手动扫描、标记完成、查看待批改任务和切换日夜主题。
 
 <table>
   <tr>
@@ -76,3 +80,5 @@ directory = "Lectures"
 运行 `bbsync doctor` 检查凭据、会话和数据库。若账号密码已变更，重新运行 `bbsync setup` 和 `bbsync whoami`。手动执行 `bbsync sync` 可直接看到失败的课程与附件；后台运行时查看数据目录中的 `bbsync.log`。发现工作锁占用时，等待当前任务结束后重试。
 
 默认数据目录是 `~/.bbsync`，默认课件目录是 `~/Downloads/bbsync`。运行 `bbsync config` 可生成默认配置。使用 `bbsync daemon uninstall` 注销服务；`bbsync uninstall` 用于清除账号凭据和会话。
+
+运行 `bbsync repair-filenames` 可预览旧版下载文件名的清理结果。`bbsync repair-filenames --apply` 会备份数据库、保存路径与校验值清单并修复映射。内容一致的已有文件可以复用；内容不同或属于其他附件的同名文件使用 ` (2)` 等序号。迁移中断后可重复执行。

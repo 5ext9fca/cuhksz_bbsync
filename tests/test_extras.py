@@ -1,8 +1,11 @@
 from pathlib import Path
 
+import pytest
+
+from bbsync.config import CourseLayout
 from bbsync.diff import diff_announcements
 from bbsync.downloader import mirror
-from bbsync.extract import announcement_is_important, is_exam_file
+from bbsync.extract import announcement_is_important
 from bbsync.models import Announcement, Attachment, Column, ColumnStatus, Content, Course
 from bbsync.store import Store
 from bbsync.summary import build_session_summary
@@ -12,13 +15,6 @@ COURSE = Course("_c1", "MAT3007:Opt", "Opt", "_t1", "Student", "Yes", "Classic")
 
 
 # ---------- F4 关键词 ----------
-def test_is_exam_file():
-    assert is_exam_file("Midterm_25_Fall.pdf")
-    assert is_exam_file("MAT3007Spring_midterm_sol.pdf")
-    assert is_exam_file("往年卷.pdf")
-    assert not is_exam_file("chapter 4.pdf")
-
-
 def test_announcement_important_detection():
     assert announcement_is_important("Midterm Make-up Exam")
     assert announcement_is_important("补课通知：本周日 3 点")
@@ -36,7 +32,7 @@ def test_diff_marks_important_announcement():
     assert "[重要]" in ev["title"]
 
 
-# ---------- F1 往年卷归集 ----------
+# ---------- 课程归档 ----------
 class _DLClient:
     def walk_contents(self, cid):
         return iter([
@@ -54,11 +50,19 @@ class _DLClient:
         return 1
 
 
-def test_exam_collection(tmp_path):
-    s = Store(":memory:")
-    res = mirror(_DLClient(), s, COURSE, tmp_path, now=NOW)
-    assert res.downloaded == 2 and res.exams == 1  # 仅 Midterm 那个进 _exams
-    assert (tmp_path / "MAT3007_Opt" / "_exams" / "Midterm_Solution.pdf").exists()
+@pytest.mark.parametrize("rules,expected", [
+    (None, "Past exam papers"),
+    ([("quiz", "Quizzes")], "Past exam papers"),
+    ([("midterm", "_exams")], "_exams"),
+])
+def test_archive_uses_course_rules_or_blackboard_folder(tmp_path, rules, expected):
+    layout = CourseLayout(None, rules) if rules is not None else None
+    res = mirror(_DLClient(), Store(":memory:"), COURSE, tmp_path, now=NOW, layout=layout)
+    base = tmp_path / "MAT3007_Opt"
+    assert res.downloaded == 2
+    assert set(base.rglob("*.pdf")) == {
+        base / expected / "Midterm_Solution.pdf", base / "Content" / "slides1.pdf",
+    }
 
 
 # ---------- F2 本地检索 ----------

@@ -66,7 +66,7 @@ def test_filename_collision_suffixed(tmp_path):
     r = mirror(cli, s, COURSE, tmp_path, now=NOW)
     assert r.downloaded == 2
     names = sorted(p.name for p in (tmp_path / "MAT3007_Opt").glob("*.pdf"))
-    assert names == ["hw.pdf", "hw_a2.pdf"]  # 第二个同名加 id 后缀
+    assert names == ["hw (2).pdf", "hw.pdf"]
 
 
 def test_windows_reserved_names_are_made_safe(monkeypatch):

@@ -121,6 +121,8 @@ def make_handler(state: DashboardState):
         def do_GET(self):
             if self.path == "/" or self.path.startswith("/index"):
                 self._send(200, INDEX_HTML.encode(), "text/html; charset=utf-8")
+            elif self.path == "/api/instance":
+                self._json(self.server.instance_id)
             elif self.path == "/api/downloads":
                 self._json(state.downloads_payload())
             elif self.path == "/api/tasks":
@@ -163,6 +165,8 @@ def find_port(preferred: int, host: str = "127.0.0.1") -> int:
 
 def serve(state: DashboardState, host: str = "127.0.0.1", port: int = 8765):
     class DashboardServer(ThreadingHTTPServer):
+        instance_id = uuid.uuid4().hex
+
         def service_actions(self):
             # Runs even when the browser is closed, enforcing the scan timeout.
             state.scan_status()

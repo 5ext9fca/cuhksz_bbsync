@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .extract import is_exam_file
+from .filenames import candidates, digest
 from .platform import is_windows
 
 _ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -36,7 +36,6 @@ class MirrorResult:
     downloaded: int = 0
     skipped: int = 0
     failed: int = 0
-    exams: int = 0
     files: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
@@ -47,32 +46,15 @@ def course_base(course, dest, layout=None, explicit_dest=False):
     return Path(dest).expanduser() / _safe(course.course_id or course.id)
 
 
-def _available_target(folder, att, store, key, previous):
-    if (previous and previous.parent == folder and not previous.is_symlink()
+def _available_target(folder, att, store, key, previous, source):
+    if (previous and previous.parent == folder and store.path_owner(str(previous)) == key and not previous.is_symlink()
             and (previous.is_file() or not previous.exists())):
         return previous
     original = folder / _safe(att.file_name)
-    target = original
-    index = 0
-    while True:
-        owner = store.path_owner(str(target))
-        if not target.is_symlink() and owner in (None, key) and not target.exists():
-            return target
-        index += 1
-        suffix = _safe(att.id.strip("_"))
-        if index > 1:
-            suffix += f"_{index}"
-        target = original.with_name(f"{original.stem}_{suffix}{original.suffix}")
-
-
-def _copy_atomic(source, target):
-    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as f:
-        tmp = Path(f.name)
-    try:
-        shutil.copy2(source, tmp)
-        tmp.replace(target)
-    finally:
-        tmp.unlink(missing_ok=True)
+    for target in candidates(original):
+        if not target.is_symlink() and not store.path_owner(str(target)):
+            if not target.exists() or target.is_file() and digest(target) == digest(source):
+                return target
 
 
 def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False) -> MirrorResult:
@@ -115,27 +97,16 @@ def _mirror(client, store, course, dest, now, layout, explicit_dest):
             else:
                 directory = folder
             fresh = not store.need_download(att_key, content.modified, None)
-            if fresh and (not layout or (previous and previous.parent == directory
-                                         and previous.is_file() and not previous.is_symlink())):
+            if (fresh and previous and previous.parent == directory
+                    and previous.is_file() and not previous.is_symlink()):
                 res.skipped += 1
                 continue
             item = store.enqueue_download(course.course_id or course.id, att.file_name)
             pending.append((item, att, att_key, directory, previous, fresh))
         for item, att, att_key, directory, previous, fresh in pending:
-            if layout:
-                target = _available_target(directory, att, store, att_key, previous)
-            elif previous:
-                target = previous
-            else:
-                target = folder / _safe(att.file_name)
-                owner = store.path_owner(str(target))
-                if owner and owner != att_key:  # 不同附件同名 → 加 id 后缀避免覆盖
-                    target = target.with_name(
-                        f"{target.stem}_{att.id.strip('_')}{target.suffix}"
-                    )
             try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                copied = layout and fresh and previous and previous.is_file() and previous != target
+                directory.mkdir(parents=True, exist_ok=True)
+                copied = fresh and previous and previous.is_file() and not previous.is_symlink()
                 store.set_transfer_state(item, "copying" if copied else "downloading")
                 last_update = float("-inf")
 
@@ -146,20 +117,18 @@ def _mirror(client, store, course, dest, now, layout, explicit_dest):
                         store.update_transfer(item, written, total)
                         last_update = tick
 
-                if copied:
-                    _copy_atomic(previous, target)
-                    size = target.stat().st_size
-                elif layout:
-                    with tempfile.TemporaryDirectory(dir=target.parent) as staging:
-                        staged = Path(staging) / target.name
+                with tempfile.TemporaryDirectory(dir=directory) as staging:
+                    staged = Path(staging) / _safe(att.file_name)
+                    if copied:
+                        shutil.copy2(previous, staged)
+                        size = staged.stat().st_size
+                    else:
                         size = client.download_attachment(
                             course.id, content.id, att.id, str(staged), progress=progress
                         )
+                    target = _available_target(directory, att, store, att_key, previous, staged)
+                    if target == previous or not target.exists():
                         staged.replace(target)
-                else:
-                    size = client.download_attachment(
-                        course.id, content.id, att.id, str(target), progress=progress
-                    )
                 store.record_download(
                     att_key, course.id, str(target), content.modified, size, now
                 )
@@ -168,16 +137,6 @@ def _mirror(client, store, course, dest, now, layout, explicit_dest):
                 else:
                     res.downloaded += 1
                 res.files.append(str(target))
-                # 往年卷归集：文件名或所在文件夹像考试/真题 → 复制一份到 _exams/
-                if is_exam_file(att.file_name) or any(is_exam_file(a) for a in ancestors):
-                    exams_dir = base / "_exams"
-                    if layout and not exams_dir.resolve().is_relative_to(base.resolve()):
-                        raise ValueError("考试目录超出课程目录")
-                    exams_dir.mkdir(parents=True, exist_ok=True)
-                    dst = exams_dir / target.name
-                    if not dst.exists() and not dst.is_symlink():
-                        shutil.copy2(target, dst)
-                        res.exams += 1
                 store.update_transfer(item, size, size)
                 store.set_transfer_state(item, "copied" if copied else "done")
             except Exception as e:  # noqa: BLE001

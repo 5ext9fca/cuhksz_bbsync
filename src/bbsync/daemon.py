@@ -5,7 +5,7 @@ import time
 from contextlib import ExitStack, contextmanager
 
 from .config import load_config
-from .dashboard import open_dashboard
+from .dashboard import discover_or_start
 from .logging_setup import setup_logging
 
 
@@ -44,11 +44,15 @@ def run_daemon(paths, sync):
                 config = load_config(paths.config_path)
                 interval = config.interval_minutes
                 if not dashboard_started:
+                    server = None
                     try:
-                        server, port = open_dashboard(paths, config.dashboard_port)
-                    except (OSError, OverflowError) as exc:
+                        server, port = discover_or_start(paths)
+                    except (Busy, OSError, OverflowError) as exc:
                         log.error(f"任务看板启动失败，下轮重试：{exc}")
                     else:
+                        if server is None:
+                            log.info(f"复用任务看板：http://127.0.0.1:{port}/")
+                    if server is not None:
                         stack.callback(server.server_close)
                         thread = threading.Thread(target=server.serve_forever, name="dashboard")
                         thread.start()

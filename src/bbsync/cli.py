@@ -220,6 +220,7 @@ def cmd_setup(args) -> int:
 
     stdin_text = sys.stdin.read() if getattr(args, "stdin", False) else None
     username, password = resolve_setup_credentials(os.environ, stdin_text)
+    interactive = not (username and password) and sys.stdin.isatty() and not args.stdin
     if not (username and password):
         username = input("学校账号(形如 学号@link.cuhk.edu.cn): ").strip()
         password = getpass.getpass("密码（输入不回显）: ")
@@ -231,13 +232,30 @@ def cmd_setup(args) -> int:
             f"凭据已保存，但旧登录状态重置失败：{exc}；"
             "请检查本机数据目录后重新运行 bbsync setup。"
         ) from exc
+    if interactive:
+        print("凭据已保存，正在验证登录。")
+        try:
+            cmd_whoami(args)
+        except Exception as exc:
+            raise RuntimeError(f"验证失败：{exc}。可用 bbsync whoami 重试或 bbsync setup 更换账号。") from exc
+        if input("立即同步并打开看板？[Y/n] ").strip().lower() in ("", "y", "yes"):
+            result = main(["sync"])
+            if result:
+                print("可用 bbsync sync 重试，或用 bbsync dashboard 查看已有结果。")
+                return result
+            return cmd_dashboard(argparse.Namespace(port=None))
+        print("稍后可运行 bbsync sync 和 bbsync dashboard。")
+        return 0
     print("已存入系统凭据存储，并重置旧登录状态。请运行 bbsync whoami 验证账号密码。")
     return 0
 
 
 def cmd_whoami(_args) -> int:
-    client, _store, _paths = _authed()
-    print(_identity_summary(client))
+    client, store, _paths = _authed()
+    try:
+        print(_identity_summary(client))
+    finally:
+        store.close()
     return 0
 
 
@@ -322,13 +340,15 @@ def cmd_dashboard(args) -> int:
     import contextlib
     import webbrowser
 
-    from .dashboard import open_dashboard
+    from .dashboard import discover_or_start
 
-    httpd, port = open_dashboard(AppPaths(), args.port)
+    httpd, port = discover_or_start(AppPaths(), args.port)
     url = f"http://127.0.0.1:{port}/"
-    print(f"任务清单：{url}（Ctrl-C 退出）")
+    print(f"任务清单：{url}" + ("（Ctrl-C 退出）" if httpd else ""), flush=True)
     with contextlib.suppress(Exception):
         webbrowser.open(url)
+    if httpd is None:
+        return 0
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
@@ -435,6 +455,10 @@ def main(argv=None) -> int:
     _configure_console()
     p = argparse.ArgumentParser(prog="bbsync")
     sub = p.add_subparsers(dest="cmd", required=True)
+    from .filenames import repair
+    names = sub.add_parser("repair-filenames", help="预览或修复下载文件名及本地映射")
+    names.add_argument("--apply", action="store_true", help="备份并执行迁移")
+    names.set_defaults(fn=repair)
     sub.add_parser("sync", help="扫描动态并同步已配置的课程").set_defaults(fn=cmd_sync)
     daemon = sub.add_parser("daemon", help="定时同步或管理后台服务")
     daemon.add_argument("action", nargs="?", choices=["install", "status", "uninstall"])
@@ -475,7 +499,7 @@ def main(argv=None) -> int:
         if getattr(args, "home", None):
             import os
             os.environ["BBSYNC_HOME"] = args.home
-        if args.cmd in {"sync", "scan", "download"}:
+        if args.cmd in {"sync", "scan", "download", "repair-filenames"}:
             from .daemon import lock
             with lock(AppPaths(), "work"):
                 return args.fn(args)
