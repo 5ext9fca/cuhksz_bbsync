@@ -48,7 +48,7 @@ class _DLClient:
         return {"_d1": [Attachment("_a1", "Midterm_Solution.pdf")],
                 "_d2": [Attachment("_a2", "slides1.pdf")]}[content_id]
 
-    def download_attachment(self, cid, content_id, att_id, path):
+    def download_attachment(self, cid, content_id, att_id, path, *, progress=None):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_bytes(b"x")
         return 1

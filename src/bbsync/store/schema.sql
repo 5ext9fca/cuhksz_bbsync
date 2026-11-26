@@ -81,3 +81,13 @@ CREATE TABLE IF NOT EXISTS auth_state (
     fail_count         INTEGER NOT NULL DEFAULT 0,
     circuit_open_until TEXT
 );
+
+CREATE TABLE IF NOT EXISTS download_queue (
+    id INTEGER PRIMARY KEY,
+    course TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'waiting',
+    written INTEGER NOT NULL DEFAULT 0,
+    total INTEGER,
+    error TEXT
+);

@@ -36,6 +36,6 @@ bbsync sync
 bbsync tasks
 ```
 
-`setup` 将凭据保存到当前用户的系统钥匙串。首次同步会扫描在读课程；为需要自动下载课件的课程添加配置后，再运行同步即可归档课件。运行 `bbsync dashboard` 打开本地看板，或用 `bbsync daemon install` 启用定时同步。
+`setup` 将凭据保存到当前用户的系统钥匙串。首次同步会扫描在读课程；为需要自动下载课件的课程添加配置后，再运行同步即可归档课件。运行 `bbsync dashboard` 打开本地看板，或用 `bbsync daemon install` 启用定时同步和常驻看板（默认地址 `http://127.0.0.1:8765/`）。
 
 [配置、命令和故障排查](docs/usage.md) · [架构说明](docs/architecture.md)

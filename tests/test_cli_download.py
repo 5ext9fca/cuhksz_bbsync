@@ -36,7 +36,7 @@ class DLClient:
     def list_attachments(self, cid, content_id):
         return [Attachment("_a1", "slides1.pdf")]
 
-    def download_attachment(self, cid, content_id, att_id, path):
+    def download_attachment(self, cid, content_id, att_id, path, *, progress=None):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_bytes(b"x")
         return 1
@@ -90,6 +90,7 @@ directory = "Other"
             assert store.search_downloads("slides") == [str(old)]
         assert "本机复制 1" in download()
         assert "跳过(已最新) 1" in download()
+    assert [row["state"] for row in store.download_queue()] == ["copied", "failed", "done"]
     relocated = lectures / "slides1_a1.pdf"
     assert store.search_downloads("slides") == [str(relocated)]
     assert relocated.read_bytes() == old.read_bytes()

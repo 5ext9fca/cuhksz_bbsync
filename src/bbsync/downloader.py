@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import shutil
 import tempfile
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -75,6 +76,14 @@ def _copy_atomic(source, target):
 
 
 def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False) -> MirrorResult:
+    store.interrupt_transfers()
+    try:
+        return _mirror(client, store, course, dest, now, layout, explicit_dest)
+    finally:
+        store.interrupt_transfers()
+
+
+def _mirror(client, store, course, dest, now, layout, explicit_dest):
     res = MirrorResult()
     base = course_base(course, dest, layout, explicit_dest)
     if layout:
@@ -93,6 +102,7 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
         if not atts:
             continue
         folder = base.joinpath(*[_safe(a) for a in ancestors])
+        pending = []
         for att in atts:
             att_key = f"att:{course.id}:{content.id}:{att.id}"
             existing = store.get_download(att_key)
@@ -102,9 +112,20 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
                                   if kw in att.file_name.casefold()), folder)
                 if not directory.resolve().is_relative_to(base.resolve()):
                     raise ValueError(f"目录超出课程目录: {directory}")
+            else:
+                directory = folder
+            fresh = not store.need_download(att_key, content.modified, None)
+            if fresh and (not layout or (previous and previous.parent == directory
+                                         and previous.is_file() and not previous.is_symlink())):
+                res.skipped += 1
+                continue
+            item = store.enqueue_download(course.course_id or course.id, att.file_name)
+            pending.append((item, att, att_key, directory, previous, fresh))
+        for item, att, att_key, directory, previous, fresh in pending:
+            if layout:
                 target = _available_target(directory, att, store, att_key, previous)
-            elif existing:
-                target = Path(existing["local_path"])
+            elif previous:
+                target = previous
             else:
                 target = folder / _safe(att.file_name)
                 owner = store.path_owner(str(target))
@@ -112,23 +133,33 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
                     target = target.with_name(
                         f"{target.stem}_{att.id.strip('_')}{target.suffix}"
                     )
-            fresh = not store.need_download(att_key, content.modified, None)
-            if fresh and (not layout or (previous == target and target.is_file())):
-                res.skipped += 1
-                continue
             try:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 copied = layout and fresh and previous and previous.is_file() and previous != target
+                store.set_transfer_state(item, "copying" if copied else "downloading")
+                last_update = float("-inf")
+
+                def progress(written, total):
+                    nonlocal last_update
+                    tick = time.monotonic()
+                    if tick - last_update >= 1:
+                        store.update_transfer(item, written, total)
+                        last_update = tick
+
                 if copied:
                     _copy_atomic(previous, target)
                     size = target.stat().st_size
                 elif layout:
                     with tempfile.TemporaryDirectory(dir=target.parent) as staging:
                         staged = Path(staging) / target.name
-                        size = client.download_attachment(course.id, content.id, att.id, str(staged))
+                        size = client.download_attachment(
+                            course.id, content.id, att.id, str(staged), progress=progress
+                        )
                         staged.replace(target)
                 else:
-                    size = client.download_attachment(course.id, content.id, att.id, str(target))
+                    size = client.download_attachment(
+                        course.id, content.id, att.id, str(target), progress=progress
+                    )
                 store.record_download(
                     att_key, course.id, str(target), content.modified, size, now
                 )
@@ -147,7 +178,11 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
                     if not dst.exists() and not dst.is_symlink():
                         shutil.copy2(target, dst)
                         res.exams += 1
+                store.update_transfer(item, size, size)
+                store.set_transfer_state(item, "copied" if copied else "done")
             except Exception as e:  # noqa: BLE001
+                store.set_transfer_state(item, "failed", type(e).__name__)
                 res.failed += 1
                 res.errors.append(f"{att.file_name}: {type(e).__name__}")
+            store.trim_transfers()
     return res

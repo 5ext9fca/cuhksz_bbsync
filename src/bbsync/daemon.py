@@ -1,9 +1,11 @@
 """Periodic synchronization and per-profile process locks."""
 import os
+import threading
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
 from .config import load_config
+from .dashboard import open_dashboard
 from .logging_setup import setup_logging
 
 
@@ -33,12 +35,29 @@ def lock(paths, name):
 
 
 def run_daemon(paths, sync):
-    with lock(paths, "daemon"):
+    with lock(paths, "daemon"), ExitStack() as stack:
         log = setup_logging(paths.log_path)
+        dashboard_started = False
         interval = 120
         while True:
             try:
-                interval = load_config(paths.config_path).interval_minutes
+                config = load_config(paths.config_path)
+                interval = config.interval_minutes
+                if not dashboard_started:
+                    try:
+                        server, port = open_dashboard(paths, config.dashboard_port)
+                    except (OSError, OverflowError) as exc:
+                        log.error(f"任务看板启动失败，下轮重试：{exc}")
+                    else:
+                        stack.callback(server.server_close)
+                        thread = threading.Thread(target=server.serve_forever, name="dashboard")
+                        thread.start()
+                        stack.callback(thread.join)
+                        stack.callback(server.shutdown)
+                        dashboard_started = True
+                        url = f"任务看板：http://127.0.0.1:{port}/"
+                        log.info(url)
+                        print(url, flush=True)
                 with lock(paths, "work"):
                     summary, failed = sync()
                 (log.error if failed else log.info)(summary)

@@ -6,14 +6,15 @@ from __future__ import annotations
 import json
 import socket
 import uuid
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 INDEX_HTML = (Path(__file__).parent / "index.html").read_text(encoding="utf-8")
 
 
 class DashboardState:
-    def __init__(self, store_factory, now_fn, scan_trigger=None, scan_job=None):
+    def __init__(self, store_factory, now_fn, scan_trigger=None, scan_job=None, paths=None):
+        self._paths = paths
         self._sf = store_factory
         self._now = now_fn
         self._scan = scan_trigger
@@ -22,6 +23,24 @@ class DashboardState:
             "id": None, "state": "idle", "started_at": None,
             "finished_at": None, "message": "",
         }
+
+    def downloads_payload(self):
+        from ..daemon import Busy, lock
+
+        store = self._sf()
+        try:
+            items = store.download_queue()
+            if self._paths and any(row["state"] in ("waiting", "copying", "downloading")
+                                   for row in items):
+                try:
+                    with lock(self._paths, "work"):
+                        store.interrupt_transfers()
+                        items = store.download_queue()
+                except Busy:
+                    pass
+            return {"items": items}
+        finally:
+            store.close()
 
     def tasks_payload(self) -> dict:
         from ..summary import build_session_summary
@@ -102,6 +121,8 @@ def make_handler(state: DashboardState):
         def do_GET(self):
             if self.path == "/" or self.path.startswith("/index"):
                 self._send(200, INDEX_HTML.encode(), "text/html; charset=utf-8")
+            elif self.path == "/api/downloads":
+                self._json(state.downloads_payload())
             elif self.path == "/api/tasks":
                 self._json(state.tasks_payload())
             else:
@@ -141,7 +162,7 @@ def find_port(preferred: int, host: str = "127.0.0.1") -> int:
 
 
 def serve(state: DashboardState, host: str = "127.0.0.1", port: int = 8765):
-    class DashboardServer(HTTPServer):
+    class DashboardServer(ThreadingHTTPServer):
         def service_actions(self):
             # Runs even when the browser is closed, enforcing the scan timeout.
             state.scan_status()

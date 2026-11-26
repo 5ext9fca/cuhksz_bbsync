@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 _SCHEMA = Path(__file__).parent / "schema.sql"
 
 
@@ -344,6 +344,36 @@ class Store:
         return out
 
     # ---------------- 下载登记（增量） ----------------
+    def enqueue_download(self, course, filename):
+        return self._conn.execute(
+            "INSERT INTO download_queue(course,filename) VALUES(?,?)", (course, filename)
+        ).lastrowid
+
+    def update_transfer(self, item, written, total):
+        self._conn.execute("UPDATE download_queue SET written=?,total=? WHERE id=?",
+                           (written, total, item))
+
+    def set_transfer_state(self, item, state, error=None):
+        self._conn.execute("UPDATE download_queue SET state=?,error=? WHERE id=?",
+                           (state, error, item))
+
+    def interrupt_transfers(self):
+        self._conn.execute("UPDATE download_queue SET state='interrupted' "
+                           "WHERE state IN ('waiting','downloading','copying')")
+        self.trim_transfers()
+
+    def trim_transfers(self):
+        self._conn.execute("DELETE FROM download_queue WHERE id IN (SELECT id FROM download_queue "
+                           "WHERE state NOT IN ('waiting','downloading','copying') "
+                           "ORDER BY id DESC LIMIT -1 OFFSET 20)")
+
+    def download_queue(self):
+        rows = self._conn.execute("SELECT * FROM download_queue ORDER BY "
+                                  "CASE state WHEN 'downloading' THEN 0 WHEN 'copying' THEN 0 "
+                                  "WHEN 'waiting' THEN 1 ELSE 2 END, "
+                                  "CASE WHEN state='waiting' THEN id ELSE -id END")
+        return [dict(row) for row in rows]
+
     def get_download(self, att_key: str) -> sqlite3.Row | None:
         return self._conn.execute(
             "SELECT * FROM download WHERE att_key=?", (att_key,)

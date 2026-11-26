@@ -1,6 +1,8 @@
+import json
 import plistlib
 import subprocess
 import sys
+import urllib.request
 
 import pytest
 
@@ -39,6 +41,32 @@ def test_periodic_sync_after_suspend(tmp_path, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         daemon.run_daemon(paths, sync)
     assert calls == [0, 3600]
+
+
+def test_dashboard_available_during_sync_and_wait(tmp_path, monkeypatch, capsys):
+    paths = AppPaths(tmp_path)
+    paths.config_path.write_text("[dashboard]\nport=0")
+    url = ""
+    payloads = []
+
+    def sync():
+        nonlocal url
+        url = capsys.readouterr().out.strip().removeprefix("任务看板：")
+        with urllib.request.urlopen(url + "api/tasks", timeout=2) as response:
+            payloads.append(json.load(response)["tasks"])
+        return "ok", False
+
+    def wait(_seconds):
+        with urllib.request.urlopen(url, timeout=2) as response:
+            assert response.status == 200
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(daemon.time, "sleep", wait)
+    with pytest.raises(KeyboardInterrupt):
+        daemon.run_daemon(paths, sync)
+    assert payloads == [[]]
+    with pytest.raises(urllib.error.URLError):
+        urllib.request.urlopen(url, timeout=2)
 
 
 @pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])

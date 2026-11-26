@@ -320,23 +320,11 @@ def cmd_download(args) -> int:
 
 def cmd_dashboard(args) -> int:
     import contextlib
-    import os
     import webbrowser
 
-    from .dashboard import DashboardState, serve
-    from .dashboard.scan_job import ScanJob
+    from .dashboard import open_dashboard
 
-    paths = AppPaths()
-    paths.ensure_dirs()
-
-    job = ScanJob(
-        [sys.executable, "-m", "bbsync.cli", "scan"], now_fn=now_utc,
-        env={**os.environ, "BBSYNC_HOME": str(paths.root), "PYTHONIOENCODING": "utf-8"},
-    )
-    state = DashboardState(
-        store_factory=lambda: Store(paths.db_path), now_fn=now_utc, scan_job=job
-    )
-    httpd, port = serve(state, port=args.port or load_config(paths.config_path).dashboard_port)
+    httpd, port = open_dashboard(AppPaths(), args.port)
     url = f"http://127.0.0.1:{port}/"
     print(f"任务清单：{url}（Ctrl-C 退出）")
     with contextlib.suppress(Exception):
@@ -425,12 +413,22 @@ def cmd_sync(_args):
 
 
 def cmd_daemon(args):
+    import signal
+
     from .daemon import run_daemon
     from .service import manage
 
     if args.action:
         return manage(args.action, AppPaths())
-    return run_daemon(AppPaths(), sync_once)
+
+    def terminate(_signal, _frame):
+        raise SystemExit(0)
+
+    previous = signal.signal(signal.SIGTERM, terminate)
+    try:
+        return run_daemon(AppPaths(), sync_once)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def main(argv=None) -> int:

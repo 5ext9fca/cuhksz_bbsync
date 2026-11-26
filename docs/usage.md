@@ -2,11 +2,14 @@
 
 ## 定时同步
 
-`bbsync daemon` 在前台立即执行同步，每轮结束后默认等待 120 分钟，按 Ctrl+C 停止。在 `~/.bbsync/config.toml` 调整间隔：
+`bbsync daemon` 在前台立即执行同步，每轮结束后默认等待 120 分钟，按 Ctrl+C 停止。同步期间和两轮之间都可以打开常驻看板，默认地址为 `http://127.0.0.1:8765/`。若端口被占用，以启动输出或 `bbsync.log` 中的地址为准。停止 daemon 时看板也会关闭。在 `~/.bbsync/config.toml` 调整同步间隔和看板端口（端口变更在重启后生效）：
 
 ```toml
 [daemon]
 interval_minutes = 120
+
+[dashboard]
+port = 8765
 ```
 
 后台运行使用以下命令。安装会立即启动服务，随后由 macOS LaunchAgent、Linux systemd 用户服务或 Windows 登录任务在当前用户登录时拉起进程。请保留安装时使用的 Python 环境。
@@ -18,6 +21,8 @@ bbsync daemon uninstall
 ```
 
 日志位于 `~/.bbsync/bbsync.log`。设置 `BBSYNC_HOME` 可以切换配置、日志与数据库目录，服务管理命令应使用安装时的同一目录。手动扫描或下载若遇到其他同步正在运行，等待该轮结束后再执行。
+
+看板的「下载队列」会显示当前配置目录下 daemon、`bbsync sync` 和 `bbsync download` 发现的待处理附件。下载时显示已写入大小，能确定总大小时同时显示百分比。最近结束的 20 项会保留，方便查看失败或中断的文件。
 
 ## 按课程保存课件
 

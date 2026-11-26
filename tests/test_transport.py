@@ -293,3 +293,21 @@ def test_proxy_failure_does_not_replay_credential_post_on_direct_connection(monk
     assert len(transport._sess.calls) == 1
     assert transport._sess.calls[0][2]["proxy"] == "http://127.0.0.1:7890"
     assert transport._sess.curl_options[CurlOpt.PROXY] == "http://127.0.0.1:7890"
+
+
+@pytest.mark.parametrize(("headers", "chunks", "expected"), [
+    ({"Content-Length": "4"}, [b"ab", b"cd"], [(2, 4), (4, 4)]),
+    ({}, [b"a", b"b"], [(1, None), (2, None)]),
+    ({"Content-Length": "2", "Content-Encoding": "gzip"}, [b"abc"], [(3, None)]),
+    ({"Content-Length": "0"}, [], []),
+])
+def test_download_progress(tmp_path, headers, chunks, expected):
+    transport = failing_transport(None)
+    response = SimpleNamespace(status_code=200, headers=headers,
+                               iter_content=lambda **kwargs: iter(chunks))
+    transport._sess = SimpleNamespace(curl_options={}, get=lambda *args, **kwargs: response)
+    updates = []
+    size = transport.download_to(SENSITIVE_URL, str(tmp_path / "file"),
+                                 progress=lambda n, total: updates.append((n, total)))
+    assert updates == expected
+    assert size == sum(map(len, chunks))

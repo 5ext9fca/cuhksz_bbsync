@@ -20,7 +20,7 @@ class FakeClient:
     def list_attachments(self, cid, content_id):
         return self.atts.get(content_id, [])
 
-    def download_attachment(self, cid, content_id, att_id, path):
+    def download_attachment(self, cid, content_id, att_id, path, *, progress=None):
         data = f"data-{att_id}".encode()
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_bytes(data)

@@ -227,6 +227,15 @@ async function main() {
     node.innerHTML = '';
   }
   element('retryBtn').textContent = html.match(/id="retryBtn"[^>]*>([\s\S]*?)<\/button>/)[1].trim();
+  if (scenario === 'queue') {
+    fetchImpl = async () => ({ok: true, json: async () => ({items: [
+      {filename:'<slides>', course:'Math', state:'downloading', written:1024, total:2048}
+    ]})});
+    await run('refreshQueue()');
+    fetchImpl = () => failedResponse('network');
+    await run('refreshQueue()');
+    return {rows:element('downloadRows').innerHTML, error:element('downloadError').textContent};
+  }
   if (scenario === 'helpers') {
     context.sample = sample;
     return {

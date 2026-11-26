@@ -162,9 +162,11 @@ class BbClient:
             for a in rows
         ]
 
-    def download_attachment(self, cid: str, content_id: str, att_id: str, path: str) -> int:
+    def download_attachment(self, cid: str, content_id: str, att_id: str, path: str, *, progress=None) -> int:
         url = f"{BB}{API}/courses/{cid}/contents/{content_id}/attachments/{att_id}/download"
-        return self._t.download_to(url, path)
+        if progress is None:
+            return self._t.download_to(url, path)
+        return self._t.download_to(url, path, progress=progress)
 
     def list_announcements(self, cid: str) -> list[Announcement]:
         rows = self._paginate(f"{API}/courses/{cid}/announcements?limit=100")

@@ -358,3 +358,10 @@ def test_stale_empty_task_list_warns_that_scan_results_are_outdated():
     assert re.search(r"12.*小时|未更新|过期", result["notice"])
     assert "当前缓存中没有待完成的作业，请扫描确认最新情况。" in result["text"]
     assert "清单已整理好" not in result["text"]
+
+
+def test_queue_progress_survives_failed_refresh():
+    result = frontend("queue")
+    assert "&lt;slides&gt;" in result["rows"]
+    assert "50%" in result["rows"] and "1.0 KiB" in result["rows"]
+    assert "失败" in result["error"]
