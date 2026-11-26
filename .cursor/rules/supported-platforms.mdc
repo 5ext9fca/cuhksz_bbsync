@@ -1,0 +1,9 @@
+---
+description: 项目运行平台与 WebUI 验收范围
+alwaysApply: true
+---
+
+# 运行平台与验收范围
+
+- 本项目仅支持 Windows 和 Unix 类系统（包括 Linux、macOS）。
+- Dashboard 及其他 WebUI 仅在桌面浏览器中验收，不做移动端验收。验收计划无需包含手机、平板或模拟移动视口的检查。
