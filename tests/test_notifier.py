@@ -1,5 +1,5 @@
-from bbwatch.notifier import deliver_pending
-from bbwatch.store import Change, Store
+from bbsync.notifier import deliver_pending
+from bbsync.store import Change, Store
 
 NOW = "2026-06-28T00:00:00.000Z"
 

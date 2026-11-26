@@ -1,7 +1,7 @@
-from bbwatch.diff import diff_columns
-from bbwatch.models import Column, ColumnStatus
-from bbwatch.store import Store
-from bbwatch.summary import build_session_summary
+from bbsync.diff import diff_columns
+from bbsync.models import Column, ColumnStatus
+from bbsync.store import Store
+from bbsync.summary import build_session_summary
 
 NOW = "2026-06-28T00:00:00.000Z"
 

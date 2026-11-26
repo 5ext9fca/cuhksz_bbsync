@@ -2,10 +2,10 @@ import json
 import threading
 import urllib.request
 
-from bbwatch.dashboard.server import INDEX_HTML, DashboardState, serve
-from bbwatch.diff import diff_columns
-from bbwatch.models import Column, ColumnStatus
-from bbwatch.store import Store
+from bbsync.dashboard.server import INDEX_HTML, DashboardState, serve
+from bbsync.diff import diff_columns
+from bbsync.models import Column, ColumnStatus
+from bbsync.store import Store
 
 NOW = "2026-06-28T00:00:00.000Z"
 
@@ -22,7 +22,7 @@ def _seed_db(db):
 
 
 def test_index_html_has_api_hooks():
-    assert "/api/tasks" in INDEX_HTML and "/api/done" in INDEX_HTML and "bbwatch" in INDEX_HTML
+    assert "/api/tasks" in INDEX_HTML and "/api/done" in INDEX_HTML and "bbsync" in INDEX_HTML
 
 
 def test_dashboard_http_get_and_toggle(tmp_path):
@@ -50,6 +50,6 @@ def test_dashboard_http_get_and_toggle(tmp_path):
         assert d2["tasks"][0]["done"] is True  # 勾选已回写
 
         html = urllib.request.urlopen(base + "/", timeout=5).read().decode()
-        assert "bbwatch" in html
+        assert "bbsync" in html
     finally:
         httpd.shutdown()

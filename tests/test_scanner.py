@@ -1,6 +1,6 @@
-from bbwatch.models import Announcement, Column, ColumnStatus, Content, Course
-from bbwatch.scanner import scan
-from bbwatch.store import Store
+from bbsync.models import Announcement, Column, ColumnStatus, Content, Course
+from bbsync.scanner import scan
+from bbsync.store import Store
 
 NOW = "2026-06-28T00:00:00.000Z"
 UID = "_10000_1"

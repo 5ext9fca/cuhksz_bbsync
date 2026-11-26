@@ -2,9 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from bbwatch.cli import format_courses, pick_course, run_download
-from bbwatch.models import Attachment, Content, Course
-from bbwatch.store import Store
+from bbsync.cli import format_courses, pick_course, run_download
+from bbsync.models import Attachment, Content, Course
+from bbsync.store import Store
 
 NOW = "2026-06-28T00:00:00.000Z"
 
@@ -47,3 +47,91 @@ def test_run_download_summary(tmp_path):
     out = run_download(DLClient(), s, _course("MAT3007:Opt"), tmp_path, now=NOW)
     assert "新下载 1" in out
     assert (tmp_path / "MAT3007_Opt" / "Content" / "slides1.pdf").exists()
+
+
+def test_course_layout_reorganizes_existing_download(tmp_path, monkeypatch):
+    from bbsync.config import AppPaths
+
+    paths = AppPaths(tmp_path)
+    courses = paths.root / "courses"
+    courses.mkdir()
+    store = Store(":memory:")
+    course = _course("MAT3007:Opt")
+    client = DLClient()
+    dest = tmp_path / "default"
+
+    def download(**kwargs):
+        return run_download(client, store, course, dest, now=NOW, paths=paths, **kwargs)
+
+    download()
+    old = dest / "MAT3007_Opt/Content/slides1.pdf"
+    root = tmp_path / "mapped"
+    config = courses / "mat3007.toml"
+    config.write_text(f'root = "{root.as_posix()}"\n' + """
+[[rules]]
+filename_contains = "SLIDES"
+directory = "Lectures"
+[[rules]]
+filename_contains = "slides"
+directory = "Other"
+""")
+    lectures = root / "Lectures"
+    lectures.mkdir(parents=True)
+    conflict = lectures / "slides1.pdf"
+    conflict.write_bytes(b"user")
+    with monkeypatch.context() as m:
+        m.setattr(client, "download_attachment", lambda *_: pytest.fail("unexpected download"))
+        with m.context() as failure:
+            def copy_error(*args):
+                raise OSError("disk full")
+
+            failure.setattr("bbsync.downloader.shutil.copy2", copy_error)
+            assert "失败 1" in download()
+            assert store.search_downloads("slides") == [str(old)]
+        assert "本机复制 1" in download()
+        assert "跳过(已最新) 1" in download()
+    relocated = lectures / "slides1_a1.pdf"
+    assert store.search_downloads("slides") == [str(relocated)]
+    assert relocated.read_bytes() == old.read_bytes()
+    assert conflict.read_bytes() == b"user"
+    relocated.unlink()
+    assert "新下载 1" in download()
+    assert "本机复制 1" in download(explicit_dest=True)
+    assert (dest / "MAT3007_Opt/Lectures/slides1.pdf").is_file()
+
+
+@pytest.mark.parametrize("folder", ["../outside", "/absolute", "C:/outside"])
+def test_invalid_course_rule_directory(tmp_path, folder):
+    from bbsync.config import load_course_layout
+
+    (tmp_path / "ECE3200.toml").write_text(
+        f'[[rules]]\nfilename_contains = "lecture"\ndirectory = "{folder}"'
+    )
+    assert load_course_layout(tmp_path, "ECE32001") is None
+    with pytest.raises(ValueError, match=r"ECE3200.toml.*directory"):
+        load_course_layout(tmp_path, "ece3200:Signals")
+
+
+def test_download_entry_uses_course_config(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from bbsync import cli
+    from bbsync.config import AppPaths
+
+    course = _course("MAT3007:Opt")
+    client = DLClient()
+    client.get_me = lambda: SimpleNamespace(id="u")
+    client.list_courses = lambda _: [course]
+    paths = AppPaths(tmp_path)
+    directory = paths.root / "courses"
+    directory.mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    (directory / "MAT3007.toml").write_text('root = "~/Course/MAT3007"')
+    store = Store(":memory:")
+    monkeypatch.setattr(cli, "_authed", lambda: (client, store, paths))
+    cli.cmd_download(SimpleNamespace(ref="MAT3007", dest=None))
+    summary = capsys.readouterr().out
+    root = tmp_path / "Course/MAT3007"
+    assert str(root) in summary
+    assert (root / "Content/slides1.pdf").is_file()

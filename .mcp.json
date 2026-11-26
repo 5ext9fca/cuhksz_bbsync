@@ -1,9 +1,0 @@
-{
-  "mcpServers": {
-    "bbwatch": {
-      "command": "${CLAUDE_PLUGIN_DATA}/.venv/bin/python",
-      "args": ["-m", "bbwatch.mcp_server"],
-      "alwaysLoad": true
-    }
-  }
-}

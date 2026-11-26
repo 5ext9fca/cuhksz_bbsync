@@ -4,9 +4,9 @@ import pytest
 from curl_cffi import CurlOpt
 from curl_cffi.requests import exceptions as curl_errors
 
-from bbwatch import transport as transport_module
-from bbwatch.errors import TransportError
-from bbwatch.transport import CurlCffiTransport, FakeTransport, Response
+from bbsync import transport as transport_module
+from bbsync.errors import TransportError
+from bbsync.transport import CurlCffiTransport, FakeTransport, Response
 
 
 @pytest.fixture(autouse=True)

@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from bbwatch.bbclient import BB, BbClient
-from bbwatch.transport import FakeTransport, Response
+from bbsync.bbclient import BB, BbClient
+from bbsync.transport import FakeTransport, Response
 
 FIX = Path(__file__).parent / "fixtures"
 

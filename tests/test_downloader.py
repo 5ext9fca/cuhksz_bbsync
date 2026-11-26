@@ -1,9 +1,9 @@
 from pathlib import Path
 
-from bbwatch import downloader
-from bbwatch.downloader import mirror
-from bbwatch.models import Attachment, Content, Course
-from bbwatch.store import Store
+from bbsync import downloader
+from bbsync.downloader import mirror
+from bbsync.models import Attachment, Content, Course
+from bbsync.store import Store
 
 NOW = "2026-06-28T00:00:00.000Z"
 COURSE = Course("_c1", "MAT3007:Opt", "Opt", "_t1", "Student", "Yes", "Classic")

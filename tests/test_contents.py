@@ -1,5 +1,5 @@
-from bbwatch.bbclient import API, BB, BbClient
-from bbwatch.transport import FakeTransport, Response
+from bbsync.bbclient import API, BB, BbClient
+from bbsync.transport import FakeTransport, Response
 
 C = BB + API + "/courses/_c1"
 

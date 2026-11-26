@@ -7,14 +7,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from bbwatch import cli, session
-from bbwatch.config import AppPaths
-from bbwatch.diff import diff_columns
-from bbwatch.errors import AuthCircuitOpenError, CredentialError
-from bbwatch.models import Column, ColumnStatus
-from bbwatch.secrets import Credentials
-from bbwatch.store import Store
-from bbwatch.transport import FakeTransport
+from bbsync import cli, session
+from bbsync.config import AppPaths
+from bbsync.diff import diff_columns
+from bbsync.errors import AuthCircuitOpenError, CredentialError
+from bbsync.models import Column, ColumnStatus
+from bbsync.secrets import Credentials
+from bbsync.store import Store
+from bbsync.transport import FakeTransport
 
 NOW = "2026-09-08T01:00:00.000Z"
 DUE = "2026-09-12T15:59:00.000Z"
@@ -23,9 +23,9 @@ STALE_SESSION = b'[{"name":"JSESSIONID","value":"old-test-cookie"}]'
 
 @pytest.fixture
 def setup_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("BBWATCH_HOME", str(tmp_path / "isolated-home"))
-    monkeypatch.setenv("BBWATCH_USERNAME", "test-student@example.invalid")
-    monkeypatch.setenv("BBWATCH_PASSWORD", "test-password")
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path / "isolated-home"))
+    monkeypatch.setenv("BBSYNC_USERNAME", "test-student@example.invalid")
+    monkeypatch.setenv("BBSYNC_PASSWORD", "test-password")
     save = Mock()
     monkeypatch.setattr(cli, "store_credentials", save)
     monkeypatch.setattr(cli, "adfs_login", Mock(side_effect=AssertionError("No live login")))

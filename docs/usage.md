@@ -1,0 +1,73 @@
+# bbsync 使用指南
+
+## 定时同步
+
+`bbsync daemon` 在前台立即执行同步，每轮结束后默认等待 120 分钟，按 Ctrl+C 停止。在 `~/.bbsync/config.toml` 调整间隔：
+
+```toml
+[daemon]
+interval_minutes = 120
+```
+
+后台运行使用以下命令。安装会立即启动服务，随后由 macOS LaunchAgent、Linux systemd 用户服务或 Windows 登录任务在当前用户登录时拉起进程。请保留安装时使用的 Python 环境。
+
+```sh
+bbsync daemon install
+bbsync daemon status
+bbsync daemon uninstall
+```
+
+日志位于 `~/.bbsync/bbsync.log`。设置 `BBSYNC_HOME` 可以切换配置、日志与数据库目录，服务管理命令应使用安装时的同一目录。手动扫描或下载若遇到其他同步正在运行，等待该轮结束后再执行。
+
+## 按课程保存课件
+
+在 `~/.bbsync/courses/ECE3200.toml` 中配置本机目录。如果设置了 `BBSYNC_HOME`，就在它下面创建 `courses/`。文件名按完整 Blackboard 课程标识或冒号前的课程代码匹配，忽略大小写，完整标识优先。
+
+```toml
+root = "~/Course/ECE3200"
+
+[[rules]]
+filename_contains = "Lecture"
+directory = "Lectures"
+```
+
+运行 `bbsync download ECE3200`，文件名包含 `Lecture` 的附件会直接保存到 `~/Course/ECE3200/Lectures/`。可重复添加 `[[rules]]`，按顺序取第一条命中的规则，匹配忽略大小写。未命中的附件保留 Blackboard 文件夹结构。
+
+`root` 和 `rules` 均可省略。没有指定课程根目录时，使用全局下载目录下的课程子目录。下载命令的 `--dest` 可临时指定这个父目录，分类规则仍然生效。
+
+首次启用或调整配置后，再次下载会将未更新的课件从旧位置复制到新位置，并保留旧文件。搜索结果指向新位置。缺失或已更新的课件会重新下载。
+
+## 本地看板
+
+运行 `bbsync dashboard` 后打开终端显示的本机地址，默认端口为 8765。看板支持手动扫描、标记完成、查看待批改任务和切换日夜主题。
+
+<table>
+  <tr>
+    <th width="50%">日间 · Light</th>
+    <th width="50%">夜间 · Dark</th>
+  </tr>
+  <tr>
+    <td><a href="assets/dashboard-light.png"><img src="assets/dashboard-light.png" alt="日间主题：下一项截止、待完成清单与待批改分组" width="100%"></a></td>
+    <td><a href="assets/dashboard-dark.png"><img src="assets/dashboard-dark.png" alt="夜间主题：同一任务清单的深色界面" width="100%"></a></td>
+  </tr>
+</table>
+
+## 命令速查
+
+| 命令 | 作用 |
+| :--- | :--- |
+| `bbsync setup` / `bbsync whoami` | 配置账号 / 验证学校登录 |
+| `bbsync scan` | 扫描课程更新 |
+| `bbsync tasks` / `bbsync pending` | 查看任务 / 查看待批改作业 |
+| `bbsync done N` / `bbsync undone N` | 标记第 N 项完成 / 撤销；先用 `tasks` 确认编号 |
+| `bbsync courses` | 查看在读课程及编号 |
+| `bbsync download MAT3007` | 下载课程代码匹配的资料，也可使用课程编号 |
+| `bbsync find slides` | 按关键词检索本地下载记录 |
+| `bbsync dashboard` | 启动网页看板；可用 `--port 8766` 更换端口 |
+| `bbsync config` / `bbsync doctor` | 查看配置 / 本地自检 |
+
+## 排查同步问题
+
+运行 `bbsync doctor` 检查凭据、会话和数据库。若账号密码已变更，重新运行 `bbsync setup` 和 `bbsync whoami`。手动执行 `bbsync sync` 可直接看到失败的课程与附件；后台运行时查看数据目录中的 `bbsync.log`。发现工作锁占用时，等待当前任务结束后重试。
+
+默认数据目录是 `~/.bbsync`，默认课件目录是 `~/Downloads/bbsync`。运行 `bbsync config` 可生成默认配置。使用 `bbsync daemon uninstall` 注销服务；`bbsync uninstall` 用于清除账号凭据和会话。

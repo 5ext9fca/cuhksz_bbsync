@@ -1,4 +1,4 @@
-from bbwatch.models import Course
+from bbsync.models import Course
 
 
 def test_course_is_active():

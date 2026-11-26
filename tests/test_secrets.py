@@ -2,8 +2,8 @@ import keyring
 import pytest
 from keyring.backend import KeyringBackend
 
-from bbwatch import secrets
-from bbwatch.errors import CredentialError
+from bbsync import secrets
+from bbsync.errors import CredentialError
 
 
 class MemKeyring(KeyringBackend):

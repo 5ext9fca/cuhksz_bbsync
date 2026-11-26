@@ -1,10 +1,10 @@
 from pathlib import Path
 
-from bbwatch import cli
-from bbwatch.bbclient import BB
-from bbwatch.cli import run_whoami
-from bbwatch.secrets import Credentials
-from bbwatch.transport import FakeTransport, Response
+from bbsync import cli
+from bbsync.bbclient import BB
+from bbsync.cli import run_whoami
+from bbsync.secrets import Credentials
+from bbsync.transport import FakeTransport, Response
 
 FIX = Path(__file__).parent / "fixtures"
 

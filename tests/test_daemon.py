@@ -1,0 +1,100 @@
+import plistlib
+import subprocess
+import sys
+
+import pytest
+
+from bbsync import cli, daemon, service
+from bbsync.config import AppPaths
+
+
+def test_lock_released_after_process_exit(tmp_path):
+    paths = AppPaths(tmp_path)
+    code = ("from bbsync.daemon import lock; from bbsync.config import AppPaths; "
+            "with_lock = lock(AppPaths(), 'work'); with_lock.__enter__()")
+    import os
+    env = dict(os.environ, BBSYNC_HOME=str(tmp_path))
+    with daemon.lock(paths, "work"):
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, env=env)
+        assert b"Busy" in result.stderr
+    subprocess.run([sys.executable, "-c", code], check=True, env=env)
+    with daemon.lock(paths, "work"):
+        pass
+
+
+def test_periodic_sync_after_suspend(tmp_path, monkeypatch):
+    paths = AppPaths(tmp_path)
+    paths.config_path.write_text("[daemon]\ninterval_minutes=1")
+    clock = [0]
+    calls = []
+    monkeypatch.setattr(daemon.time, "time", lambda: clock[0])
+    monkeypatch.setattr(daemon.time, "sleep", lambda _: clock.__setitem__(0, 3600))
+
+    def sync():
+        calls.append(clock[0])
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+        return "ok", False
+
+    with pytest.raises(KeyboardInterrupt):
+        daemon.run_daemon(paths, sync)
+    assert calls == [0, 3600]
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
+def test_service_lifecycle(tmp_path, monkeypatch, platform):
+    from types import SimpleNamespace
+    from pathlib import Path
+
+    paths = AppPaths(tmp_path / "profile with spaces")
+    monkeypatch.setattr(service.sys, "platform", platform)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(service.os, "getuid", lambda: 1000, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append((args, kwargs))
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(service.subprocess, "run", run)
+    for action in ("install", "install", "status"):
+        assert service.manage(action, paths) == 0
+    if platform == "darwin":
+        data = plistlib.loads(next(tmp_path.rglob("*.plist")).read_bytes())
+        assert data["ProgramArguments"][-1] == str(paths.root.resolve())
+    elif platform == "linux":
+        assert f'"{paths.root.resolve()}"' in next(tmp_path.rglob("*.service")).read_text()
+    else:
+        assert calls[0][1]["env"]["BBSYNC_ARGS"].endswith(f'"{paths.root.resolve()}"')
+    for _ in range(2):
+        assert service.manage("uninstall", paths) == 0
+    assert not list(tmp_path.rglob("*.plist")) and not list(tmp_path.rglob("*.service"))
+
+
+def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from bbsync.store import Store
+    from bbsync.models import Course
+
+    paths = AppPaths(tmp_path)
+    courses = [Course(str(i), code, code, None, "Student", "Yes", "Classic")
+               for i, code in enumerate(("BAD", "GOOD", "OTHER"))]
+    client = SimpleNamespace(get_me=lambda: SimpleNamespace(id="u"), list_courses=lambda _: courses)
+    monkeypatch.setattr(cli, "_authed", lambda: (client, Store(":memory:"), paths))
+    monkeypatch.setattr(cli, "_scan_report", lambda *a, **kw: ("scan ok", False))
+    seen = []
+
+    def mirror(client, store, course, dest, **kwargs):
+        seen.append(course.course_id)
+        return SimpleNamespace(downloaded=1, skipped=0, copied=0, failed=0, errors=[])
+
+    monkeypatch.setattr(cli, "mirror", mirror)
+    assert cli.sync_once() == ("scan ok", False)
+    folder = tmp_path / "courses"
+    folder.mkdir()
+    (folder / "BAD.toml").write_text("root = false")
+    (folder / "GOOD.toml").write_text("")
+    summary, failed = cli.sync_once()
+    assert failed and "BAD.toml" in summary
+    assert seen == ["GOOD"]

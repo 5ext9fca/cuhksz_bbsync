@@ -4,12 +4,12 @@ import keyring
 import pytest
 from keyring.backend import KeyringBackend
 
-from bbwatch.config import AppPaths, Config, load_config, make_course_filter
-from bbwatch.diff import diff_columns
-from bbwatch.errors import CredentialError
-from bbwatch.models import Column, ColumnStatus, Course
-from bbwatch.ops import run_doctor, run_uninstall
-from bbwatch.store import Store
+from bbsync.config import AppPaths, Config, load_config, make_course_filter
+from bbsync.diff import diff_columns
+from bbsync.errors import CredentialError
+from bbsync.models import Column, ColumnStatus, Course
+from bbsync.ops import run_doctor, run_uninstall
+from bbsync.store import Store
 
 NOW = "2026-06-28T00:00:00.000Z"
 
@@ -83,17 +83,17 @@ def test_archive_overdue_hides_old_undone():
 # ---------- doctor ----------
 def test_doctor_reports_structure(tmp_path):
     keyring.set_keyring(MemKeyring())  # 干净钥匙串 → 凭据未配置
-    out = run_doctor(AppPaths(root=tmp_path / ".bbwatch"))
+    out = run_doctor(AppPaths(root=tmp_path / ".bbsync"))
     assert "钥匙串凭据" in out and "数据库可用" in out and "清单端口" in out
 
 
 # ---------- uninstall ----------
 def test_uninstall_clears_creds_and_session(tmp_path):
     keyring.set_keyring(MemKeyring())
-    from bbwatch.secrets import load_credentials, store_credentials
+    from bbsync.secrets import load_credentials, store_credentials
 
     store_credentials("u@link.cuhk.edu.cn", "pw")
-    paths = AppPaths(root=tmp_path / ".bbwatch")
+    paths = AppPaths(root=tmp_path / ".bbsync")
     paths.ensure_dirs()
     paths.session_path.write_text("[]")
     out = run_uninstall(paths, purge_db=False)

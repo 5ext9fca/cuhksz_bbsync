@@ -1,11 +1,11 @@
 from pathlib import Path
 
-from bbwatch.diff import diff_announcements
-from bbwatch.downloader import mirror
-from bbwatch.extract import announcement_is_important, is_exam_file
-from bbwatch.models import Announcement, Attachment, Column, ColumnStatus, Content, Course
-from bbwatch.store import Store
-from bbwatch.summary import build_session_summary
+from bbsync.diff import diff_announcements
+from bbsync.downloader import mirror
+from bbsync.extract import announcement_is_important, is_exam_file
+from bbsync.models import Announcement, Attachment, Column, ColumnStatus, Content, Course
+from bbsync.store import Store
+from bbsync.summary import build_session_summary
 
 NOW = "2026-06-28T00:00:00.000Z"
 COURSE = Course("_c1", "MAT3007:Opt", "Opt", "_t1", "Student", "Yes", "Classic")
@@ -74,7 +74,7 @@ def test_search_downloads():
 # ---------- F5 待批积压 ----------
 def test_grading_backlog_and_summary():
     s = Store(":memory:")
-    from bbwatch.diff import diff_columns
+    from bbsync.diff import diff_columns
 
     # 一个已交(NeedsGrading)且截止已过很久的作业
     for ch in diff_columns(
@@ -90,8 +90,8 @@ def test_grading_backlog_and_summary():
 
 
 def test_submitted_ungraded_and_format():
-    from bbwatch.cli import format_pending
-    from bbwatch.diff import diff_columns
+    from bbsync.cli import format_pending
+    from bbsync.diff import diff_columns
 
     s = Store(":memory:")
     for ch in diff_columns(
@@ -111,7 +111,7 @@ def test_submitted_ungraded_and_format():
 
 def test_submitted_ungraded_excludes_scored_and_zero_point():
     """BB 的 status 不可靠：NeedsGrading 但有分=已批改;0 分列=占位非作业。两者都不该进待批改。"""
-    from bbwatch.diff import diff_columns
+    from bbsync.diff import diff_columns
 
     s = Store(":memory:")
     DUE = "2026-05-01T15:59:00.000Z"
@@ -132,7 +132,7 @@ def test_submitted_ungraded_excludes_scored_and_zero_point():
 
 def test_actionable_excludes_zero_point_placeholder():
     """0 分占位列(如 Course Schedule Dates)不是可跟踪作业,不进待完成。"""
-    from bbwatch.diff import diff_columns
+    from bbsync.diff import diff_columns
 
     s = Store(":memory:")
     DUE = "2026-07-10T15:59:00.000Z"
@@ -148,7 +148,7 @@ def test_actionable_excludes_zero_point_placeholder():
 
 def test_tasks_expose_content_id_for_jump():
     """跳转到具体作业页需要 content_id(uploadAssignment 深链)。"""
-    from bbwatch.diff import diff_columns
+    from bbsync.diff import diff_columns
 
     s = Store(":memory:")
     cols = [
@@ -164,7 +164,7 @@ def test_tasks_expose_content_id_for_jump():
 
 def test_grading_backlog_excludes_scored():
     """已出分的不算待批积压(不该催老师)。"""
-    from bbwatch.diff import diff_columns
+    from bbsync.diff import diff_columns
 
     s = Store(":memory:")
     DUE = "2026-05-01T15:59:00.000Z"

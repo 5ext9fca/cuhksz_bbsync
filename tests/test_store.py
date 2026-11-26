@@ -1,4 +1,4 @@
-from bbwatch.store import Store, now_utc, parse_utc
+from bbsync.store import Store, now_utc, parse_utc
 
 
 def test_memory_store_schema_version():

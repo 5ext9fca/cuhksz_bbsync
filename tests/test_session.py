@@ -4,17 +4,17 @@ from unittest.mock import Mock
 
 import pytest
 
-from bbwatch import session as sess
-from bbwatch.bbclient import BbClient
-from bbwatch.errors import (
+from bbsync import session as sess
+from bbsync.bbclient import BbClient
+from bbsync.errors import (
     AuthCircuitOpenError,
     CredentialError,
     SessionRefreshError,
     TransportError,
 )
-from bbwatch.secrets import Credentials
-from bbwatch.store import Store
-from bbwatch.transport import FakeTransport, Response
+from bbsync.secrets import Credentials
+from bbsync.store import Store
+from bbsync.transport import FakeTransport, Response
 
 NOW = "2026-06-28T00:00:00.000Z"
 COOKIE = [{"name": "JSESSIONID", "value": "x", "domain": "bb.cuhk.edu.cn", "path": "/"}]

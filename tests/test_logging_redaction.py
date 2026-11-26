@@ -1,4 +1,4 @@
-from bbwatch.logging_setup import redact
+from bbsync.logging_setup import redact
 
 
 def test_redacts_password_query():

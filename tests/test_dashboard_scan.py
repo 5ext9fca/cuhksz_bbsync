@@ -5,11 +5,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from bbwatch.dashboard.server import DashboardState, serve
-from bbwatch.store import Store
+from bbsync.dashboard.server import DashboardState, serve
+from bbsync.store import Store
 
 NOW = "2026-09-08T01:00:00.000Z"
-COMMAND = ["test-python", "-m", "bbwatch.cli", "scan"]
+COMMAND = ["test-python", "-m", "bbsync.cli", "scan"]
 
 
 class FakeClock:
@@ -80,7 +80,7 @@ class FakePopen:
 
 @pytest.fixture
 def job_harness():
-    from bbwatch.dashboard.scan_job import ScanJob
+    from bbsync.dashboard.scan_job import ScanJob
 
     clock = FakeClock()
     popen = FakePopen()
@@ -171,7 +171,7 @@ def test_partial_fetch_is_distinct_from_full_success(job_harness):
 def test_failed_child_exposes_reason_and_allows_a_new_attempt(job_harness):
     job, popen, _ = job_harness
     started = job.start()
-    popen.processes[0].finish(1, "错误：认证连续失败已熔断，请重新 bbwatch setup\n")
+    popen.processes[0].finish(1, "错误：认证连续失败已熔断，请重新 bbsync setup\n")
 
     failed = job.snapshot()
     retried = job.start()

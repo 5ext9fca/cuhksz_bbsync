@@ -1,6 +1,6 @@
-from bbwatch.cli import format_tasks, run_scan
-from bbwatch.models import Announcement, Column, ColumnStatus, Course, Me
-from bbwatch.store import Store
+from bbsync.cli import format_tasks, run_scan
+from bbsync.models import Announcement, Column, ColumnStatus, Course, Me
+from bbsync.store import Store
 
 NOW = "2026-06-28T00:00:00.000Z"
 DUE_SOON = "2026-06-28T20:00:00.000Z"  # 当天，紧急

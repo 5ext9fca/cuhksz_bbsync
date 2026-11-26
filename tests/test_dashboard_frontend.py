@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-HTML = ROOT / "src/bbwatch/dashboard/index.html"
+HTML = ROOT / "src/bbsync/dashboard/index.html"
 HARNESS = Path(__file__).parent / "fixtures/frontend-harness.cjs"
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node is needed for inline JavaScript tests")

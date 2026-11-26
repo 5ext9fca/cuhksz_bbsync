@@ -3,11 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from bbwatch.bbclient import API, BB, BbClient
-from bbwatch.cli import format_pending
-from bbwatch.scanner import scan
-from bbwatch.store import Store
-from bbwatch.transport import FakeTransport, Response
+from bbsync.bbclient import API, BB, BbClient
+from bbsync.cli import format_pending
+from bbsync.scanner import scan
+from bbsync.store import Store
+from bbsync.transport import FakeTransport, Response
 
 FIX = Path(__file__).parent / "fixtures"
 

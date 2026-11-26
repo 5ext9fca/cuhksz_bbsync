@@ -2,18 +2,18 @@ from unittest.mock import Mock
 
 import pytest
 
-from bbwatch import cli, session
-from bbwatch.config import AppPaths
-from bbwatch.errors import CredentialError, TransportError
-from bbwatch.secrets import Credentials
-from bbwatch.transport import FakeTransport, Response
+from bbsync import cli, session
+from bbsync.config import AppPaths
+from bbsync.errors import CredentialError, TransportError
+from bbsync.secrets import Credentials
+from bbsync.transport import FakeTransport, Response
 
 ME_URL = "https://bb.cuhk.edu.cn/learn/api/public/v1/users/me"
 COOKIE = [{"name": "JSESSIONID", "value": "test-session", "domain": "bb.cuhk.edu.cn"}]
 
 
 def test_missing_credentials_do_not_open_store(tmp_path, monkeypatch):
-    monkeypatch.setenv("BBWATCH_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path / "data"))
     store_type = Mock()
     monkeypatch.setattr(cli, "Store", store_type)
     monkeypatch.setattr(
@@ -25,7 +25,7 @@ def test_missing_credentials_do_not_open_store(tmp_path, monkeypatch):
 
 
 def test_auth_failure_closes_open_store(tmp_path, monkeypatch):
-    monkeypatch.setenv("BBWATCH_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path / "data"))
     store = Mock()
     monkeypatch.setattr(cli, "Store", Mock(return_value=store))
     monkeypatch.setattr(cli, "load_credentials", Mock())
@@ -38,7 +38,7 @@ def test_auth_failure_closes_open_store(tmp_path, monkeypatch):
 
 @pytest.fixture
 def cached_auth(tmp_path, monkeypatch):
-    monkeypatch.setenv("BBWATCH_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path / "data"))
     paths = AppPaths()
     paths.ensure_dirs()
     transport = FakeTransport()

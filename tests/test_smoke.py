@@ -1,5 +1,5 @@
-import bbwatch
+import bbsync
 
 
 def test_version():
-    assert bbwatch.__version__ == "0.1.0"
+    assert bbsync.__version__ == "0.1.0"

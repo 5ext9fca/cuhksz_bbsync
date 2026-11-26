@@ -1,9 +1,9 @@
 """M2 核心：无漏/无重 不变量（附录 C）。"""
 import pytest
 
-from bbwatch.diff import diff_announcements, diff_columns
-from bbwatch.models import Announcement, Column, ColumnStatus
-from bbwatch.store import Change, Store
+from bbsync.diff import diff_announcements, diff_columns
+from bbsync.models import Announcement, Column, ColumnStatus
+from bbsync.store import Change, Store
 
 NOW = "2026-06-28T00:00:00.000Z"
 DUE1 = "2026-06-30T15:59:00.000Z"

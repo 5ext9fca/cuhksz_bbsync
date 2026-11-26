@@ -1,9 +1,9 @@
 import pytest
 
-from bbwatch.cli import format_tasks, run_mark_done
-from bbwatch.diff import diff_columns
-from bbwatch.models import Column, ColumnStatus
-from bbwatch.store import Store
+from bbsync.cli import format_tasks, run_mark_done
+from bbsync.diff import diff_columns
+from bbsync.models import Column, ColumnStatus
+from bbsync.store import Store
 
 NOW = "2026-06-28T00:00:00.000Z"
 DUE = "2026-07-10T15:59:00.000Z"

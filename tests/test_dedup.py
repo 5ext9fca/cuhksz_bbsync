@@ -1,4 +1,4 @@
-from bbwatch.dedup import make_dedup_key
+from bbsync.dedup import make_dedup_key
 
 
 def test_same_type_entity_no_variant_is_stable():

@@ -2,10 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from bbwatch.auth import AUTHORIZE_URL, build_login_post, login, parse_adfs_form
-from bbwatch.errors import AuthError, CredentialError, TransportError
-from bbwatch.secrets import Credentials
-from bbwatch.transport import FakeTransport, Response
+from bbsync.auth import AUTHORIZE_URL, build_login_post, login, parse_adfs_form
+from bbsync.errors import AuthError, CredentialError, TransportError
+from bbsync.secrets import Credentials
+from bbsync.transport import FakeTransport, Response
 
 FIX = Path(__file__).parent / "fixtures"
 

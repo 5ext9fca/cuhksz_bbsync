@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from bbwatch import proxy
+from bbsync import proxy
 
 TARGET = "https://bb.cuhk.edu.cn/learn/api/public/v1/users/me"
 

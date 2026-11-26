@@ -2,9 +2,9 @@ import sqlite3
 
 import pytest
 
-from bbwatch import scanner
-from bbwatch.models import Column, ColumnStatus, Course
-from bbwatch.store import Store
+from bbsync import scanner
+from bbsync.models import Column, ColumnStatus, Course
+from bbsync.store import Store
 
 PREVIOUS = "2026-09-07T04:00:00.000Z"
 STARTED = "2026-09-08T04:00:00.000Z"
