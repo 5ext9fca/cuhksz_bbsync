@@ -103,7 +103,7 @@ def test_upgrade_keeps_download_index(tmp_path):
         connection.execute("DROP TABLE download_queue")
         connection.execute("UPDATE meta SET value='4' WHERE key='schema_version'")
     store = Store(db)
-    assert store.schema_version() == 5
+    assert store.schema_version() == 6
     assert store.download_queue() == []
     assert not store.need_download("att:1", "m1", 10)
     store.close()

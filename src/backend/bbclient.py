@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from urllib.parse import urljoin
 
 from .errors import SessionRefreshError, TransportError
@@ -59,7 +60,7 @@ class BbClient:
                 raise TransportError(f"分页异常(自指或过长): {path}")
             seen_urls.add(path)
             guard += 1
-            j = self._get_json(path, tolerate_missing=tolerate_missing)
+            j = self._get_json(path, tolerate_missing=tolerate_missing and guard == 1)
             if j is None:  # 4xx 容忍 → 空
                 break
             results.extend(j.get("results", []))
@@ -136,17 +137,17 @@ class BbClient:
         """递归整棵内容树，产出 (祖先文件夹标题列表, Content)。带深度/环守卫。"""
         seen: set[str] = set()
 
-        def rec(items: list[Content], ancestors: list[str], depth: int):
+        def rec(items: list[Content], ancestors: list[str], depth: int, parent_id: str | None = None):
             if depth > max_depth:
                 return
             for c in items:
                 if c.id in seen:
                     continue
                 seen.add(c.id)
-                yield ancestors, c
+                yield ancestors, replace(c, parent_id=parent_id)
                 if c.has_children:
                     children = self.list_content_children(cid, c.id)
-                    yield from rec(children, ancestors + [c.title], depth + 1)
+                    yield from rec(children, ancestors + [c.title], depth + 1, c.id)
 
         yield from rec(self.list_contents(cid), [], 0)
 

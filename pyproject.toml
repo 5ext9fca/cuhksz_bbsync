@@ -3,14 +3,7 @@ name = "bbsync"
 version = "0.1.0"
 description = "CUHK-SZ Blackboard 任务监控与课件下载 (CLI 与后台同步)"
 requires-python = ">=3.11"
-dependencies = [
-    "curl_cffi>=0.7",
-    "beautifulsoup4>=4.12",
-    "keyring>=24",
-]
-
-[project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5"]
+dynamic = ["dependencies", "optional-dependencies"]
 
 [project.scripts]
 bbsync = "bbsync.cli:main"
@@ -19,11 +12,18 @@ bbsync = "bbsync.cli:main"
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools]
+include-package-data = false
+packages = ["bbsync", "bbsync.dashboard", "bbsync.store", "bbsync.frontend"]
+package-dir = {bbsync = "src/backend", "bbsync.frontend" = "src/frontend"}
 
 [tool.setuptools.package-data]
-bbsync = ["store/*.sql", "dashboard/*.html"]
+"bbsync.store" = ["schema.sql"]
+"bbsync.frontend" = ["index.html", "static/*.js", "static/*.css"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["src/dependencies/runtime.txt"]}
+optional-dependencies.dev = {file = ["src/dependencies/dev.txt"]}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -31,3 +31,6 @@ addopts = "-q"
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint.isort]
+known-first-party = ["bbsync"]

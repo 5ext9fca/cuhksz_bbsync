@@ -1,4 +1,4 @@
-"""Behavior regressions for the actual inline dashboard JavaScript.
+"""Behavior regressions for the shipped dashboard JavaScript.
 
 Node is optional for Python-only installs. These tests do not install packages,
 start a browser/server, or permit the script to issue live HTTP requests.
@@ -15,10 +15,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-HTML = ROOT / "src/bbsync/dashboard/index.html"
+HTML = ROOT / "src/frontend/index.html"
 HARNESS = Path(__file__).parent / "fixtures/frontend-harness.cjs"
 NODE = shutil.which("node")
-pytestmark = pytest.mark.skipif(NODE is None, reason="Node is needed for inline JavaScript tests")
+pytestmark = pytest.mark.skipif(NODE is None, reason="Node is needed for dashboard JavaScript tests")
 
 
 def frontend(scenario):
@@ -365,3 +365,11 @@ def test_queue_progress_survives_failed_refresh():
     assert "&lt;slides&gt;" in result["rows"]
     assert "50%" in result["rows"] and "1.0 KiB" in result["rows"]
     assert "失败" in result["error"]
+
+
+def test_read_only_course_announcement_and_schedule_views():
+    courses, directory, announcements, calendar = frontend("browse")
+    assert "数学 · M1" in courses
+    assert "全部课程" in directory and "文件夹" in directory
+    assert "&lt;unsafe&gt;" in announcements
+    assert "2026-09-08" in calendar and "测验" in calendar and "已完成" in calendar

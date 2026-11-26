@@ -93,6 +93,7 @@ def scan(
             bundles = [_fetch(c) for c in courses]
 
         # ---- 阶段二：串行 diff + 写库(保证不变量) ----
+        store.save_roster(courses)
         for b in bundles:
             res.new_events += _process_columns(store, b, scan_id, now, res.failures)
             res.new_events += _process_announcements(store, b, scan_id, now, res.failures)
@@ -117,7 +118,7 @@ def _process_columns(store, b: _Bundle, scan_id, now, failures) -> int:
         known, b.columns, b.statuses, cid=cid, scan_id=scan_id, suppress=suppress,
         course_code=b.course.name or b.course.course_id,
     )
-    n = sum(store.apply_change(ch, now) for ch in changes)
+    n = store.apply_dimension(changes, now, cid, "columns", scan_id)
     if suppress:
         store.establish_baseline(cid, "columns", now)
     return n
@@ -131,7 +132,7 @@ def _process_announcements(store, b: _Bundle, scan_id, now, failures) -> int:
     suppress = not store.baseline_established(cid, "announcements")
     known = store.known_entities(cid, "announcement")
     changes = diff_announcements(known, b.anns, cid=cid, scan_id=scan_id, suppress=suppress)
-    n = sum(store.apply_change(ch, now) for ch in changes)
+    n = store.apply_dimension(changes, now, cid, "announcements", scan_id)
     if suppress:
         store.establish_baseline(cid, "announcements", now)
     return n
@@ -147,7 +148,7 @@ def _process_contents(store, b: _Bundle, scan_id, now, failures) -> int:
     suppress = not store.baseline_established(cid, "contents")
     known = store.known_entities(cid, "content")
     changes = diff_contents(known, b.contents, cid=cid, scan_id=scan_id, suppress=suppress)
-    n = sum(store.apply_change(ch, now) for ch in changes)
+    n = store.apply_dimension(changes, now, cid, "contents", scan_id)
     if suppress:
         store.establish_baseline(cid, "contents", now)
     return n

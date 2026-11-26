@@ -146,3 +146,44 @@ def test_inactive_course_skipped():
     r = scan(cli, s, UID, now=NOW)
     assert r.courses_scanned == 0
     assert not s.baseline_established("_c1", "columns")
+
+
+def test_browse_snapshots_across_partial_scans(tmp_path):
+    path = tmp_path / "catalog.sqlite"
+    store = Store(path)
+    body = "第一段\n第二段" * 150
+    doc = Content("doc", "讲义", "file", parent_id="folder")
+    client = FakeClient(
+        [_course("c"), _course("empty")],
+        {"c": [Column("hw", "长作业", "2026-06-30T16:00:00Z"), Column("draft", "草稿", None)]},
+        {"c": {"hw": ColumnStatus("Graded", 0)}},
+        {"c": [Announcement("a", "通知", NOW, body)]},
+        contents={"c": [([], Content("folder", "课件", "folder", True)),
+                        (["课件"], doc), ([], Content("other", "课件", "folder", True))]},
+    )
+    scan(client, store, UID, now=NOW)
+    store.close()
+    store = Store(path)
+    assert len(store.browse_roster()["items"]) == 2
+
+    def items(view, parent="", month="2026-07"):
+        return store.browse_items(view, "c", parent, month)["items"]
+
+    assert [i["id"] for i in items("contents")] == ["folder", "other"]
+    assert items("contents", "folder")[0]["id"] == "doc"
+    assert not items("contents", "other")
+    assert not items("schedule", month="2026-06")
+    assert [(i["id"], i["done"]) for i in items("schedule")] == [("hw", True)]
+    store.set_hidden("col:c:hw", True, NOW)
+    assert not items("schedule")
+    client.fail.add(("announcements", "c"))
+    client.anns.clear()
+    client.contents["c"] = [([], Content("doc", "讲义", "file"))]
+    scan(client, store, UID, now=NOW)
+    assert items("announcements")[0]["body"] == body
+    assert [i["id"] for i in items("contents")] == ["doc"]
+    assert not items("contents", "folder")
+    client.fail.clear()
+    scan(client, store, UID, now=NOW)
+    assert not items("announcements")
+    assert "ann:c:a" in store.known_entities("c", "announcement")

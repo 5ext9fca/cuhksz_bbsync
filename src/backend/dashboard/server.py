@@ -1,15 +1,23 @@
 """本地任务清单网页：仅绑 127.0.0.1。GET / 页面；/api/tasks 数据；/api/done 勾选回写；
 /api/scan 触发后台扫描。核心逻辑在 DashboardState(可单测)，HTTP 处理是薄壳。
-页面在 index.html(同目录)，由前端设计单独维护。"""
+页面与静态资源由 bbsync.frontend 提供。"""
 from __future__ import annotations
 
 import json
 import socket
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from importlib.resources import files
+from urllib.parse import parse_qs, urlsplit
 
-INDEX_HTML = (Path(__file__).parent / "index.html").read_text(encoding="utf-8")
+FRONTEND = files("bbsync.frontend")
+STATIC_DIR = FRONTEND / "static"
+STATIC_TYPES = {"css": "text/css", "js": "text/javascript"}
+ASSETS = {
+    f"/static/{path.name}": (path.read_bytes(), STATIC_TYPES[path.name.rsplit(".", 1)[-1]])
+    for path in STATIC_DIR.iterdir() if path.is_file() and path.name.endswith((".js", ".css"))
+}
+INDEX_HTML = (FRONTEND / "index.html").read_text(encoding="utf-8")
 
 
 class DashboardState:
@@ -23,6 +31,16 @@ class DashboardState:
             "id": None, "state": "idle", "started_at": None,
             "finished_at": None, "message": "",
         }
+
+    def browse(self, view, query):
+        store = self._sf()
+        try:
+            if view == "courses":
+                return store.browse_roster()
+            return store.browse_items(view, *(query.get(k, [""])[0]
+                                              for k in ("course", "parent", "month")))
+        finally:
+            store.close()
 
     def downloads_payload(self):
         from ..daemon import Busy, lock
@@ -119,8 +137,14 @@ def make_handler(state: DashboardState):
                        "application/json; charset=utf-8")
 
         def do_GET(self):
-            if self.path == "/" or self.path.startswith("/index"):
+            url = urlsplit(self.path)
+            if url.path in ("/api/courses", "/api/contents", "/api/announcements", "/api/schedule"):
+                self._json(state.browse(url.path.split("/")[-1], parse_qs(url.query)))
+            elif self.path == "/" or self.path.startswith("/index"):
                 self._send(200, INDEX_HTML.encode(), "text/html; charset=utf-8")
+            elif url.path in ASSETS:
+                body, content_type = ASSETS[url.path]
+                self._send(200, body, f"{content_type}; charset=utf-8")
             elif self.path == "/api/instance":
                 self._json(self.server.instance_id)
             elif self.path == "/api/downloads":

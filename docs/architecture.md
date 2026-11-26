@@ -1,5 +1,11 @@
 # bbsync 架构
 
+## 源码目录
+
+- `src/frontend/` 包含看板 HTML、CSS 和 JavaScript，安装时作为 `bbsync.frontend` 资源随包发布。
+- `src/backend/` 对应 Python 包 `bbsync`，包含 CLI、后台同步、SQLite 存储和看板 HTTP 服务。
+- `src/dependencies/` 中的 `runtime.txt` 和 `dev.txt` 分别声明运行依赖和开发额外依赖。构建时由 `pyproject.toml` 读取。
+
 ## 从命令到扫描
 
 `bbsync` 由 Python 模块 `bbsync.cli` 提供。联网操作通过系统凭据存储和本地会话缓存建立 Blackboard 客户端。扫描器按课程抓取作业、成绩状态和公告；与 SQLite 中的记录比较后保存变化和待发通知。任务列表、搜索和看板从本地数据读取。桌面通知目前由 macOS 实现。

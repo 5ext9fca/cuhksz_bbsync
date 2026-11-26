@@ -91,3 +91,10 @@ CREATE TABLE IF NOT EXISTS download_queue (
     total INTEGER,
     error TEXT
 );
+
+CREATE TABLE IF NOT EXISTS browse_generation (
+    course_id TEXT NOT NULL,
+    dimension TEXT NOT NULL,
+    scan_id INTEGER NOT NULL,
+    PRIMARY KEY(course_id, dimension)
+);

@@ -1,10 +1,11 @@
 // Run the shipped, dependency-free dashboard script without network or live timers.
 const fs = require('node:fs');
 const vm = require('node:vm');
+const path = require('node:path');
 
 const html = fs.readFileSync(process.argv[2], 'utf8');
 const scenario = process.argv[3];
-const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+const scripts = [...html.matchAll(/<script src="\/static\/([^"]+)"><\/script>/g)];
 const elements = new Map();
 const timers = new Map();
 const requests = [];
@@ -133,7 +134,10 @@ const context = vm.createContext({
   },
 });
 context.window = context;
-vm.runInContext(scripts.at(-1)[1], context, { timeout: 1000 });
+for (const [, name] of scripts) {
+  const filename = path.join(path.dirname(process.argv[2]), 'static', name);
+  vm.runInContext(fs.readFileSync(filename, 'utf8'), context, { timeout: 1000, filename });
+}
 
 const sample = {
   entity_key: 'col:_course_1:_assignment_7',
@@ -227,6 +231,20 @@ async function main() {
     node.innerHTML = '';
   }
   element('retryBtn').textContent = html.match(/id="retryBtn"[^>]*>([\s\S]*?)<\/button>/)[1].trim();
+  if (scenario === 'browse') {
+    fetchImpl = async url => ({ok:true, json:async () => {
+      if (url === '/api/courses') return {synced:true,items:[{id:'c',name:'数学',code:'M1'}]};
+      if (url.startsWith('/api/contents')) return {items:[{id:'f',title:'文件夹',folder:true}]};
+      if (url.startsWith('/api/announcements')) return {items:[{title:'通知',body:'<unsafe>',course:'数学'}]};
+      return {items:[{name:'测验',course:'数学',due:'2026-09-07T16:01:00Z',done:true}]};
+    }});
+    const result = [];
+    for (const script of ["view='courses'", "openCourse='c'", "view='announcements'", "view='schedule'"]) {
+      await run(script + '; showBrowse()');
+      result.push(element('browsePanel').innerHTML);
+    }
+    return result;
+  }
   if (scenario === 'queue') {
     fetchImpl = async () => ({ok: true, json: async () => ({items: [
       {filename:'<slides>', course:'Math', state:'downloading', written:1024, total:2048}

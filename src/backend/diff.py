@@ -109,7 +109,7 @@ def diff_announcements(
             "due_utc": None,
             "grade_status": None,
             "grade_score": None,
-            "payload": {"title": a.title, "created": a.created, "body": (a.body or "")[:500]},
+            "payload": {"title": a.title, "created": a.created, "body": a.body or ""},
             "scan_id": scan_id,
         }
         events: list[dict] = []
@@ -142,7 +142,9 @@ def diff_contents(
             "due_utc": None,
             "grade_status": None,
             "grade_score": None,
-            "payload": {"title": c.title, "handler": c.handler, "modified": c.modified},
+            "payload": {"title": c.title, "handler": c.handler, "modified": c.modified,
+                        "parent": c.parent_id, "folder": c.has_children or c.handler == _FOLDER,
+                        "position": len(changes)},
             "scan_id": scan_id,
         }
         events: list[dict] = []

@@ -2,12 +2,24 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+from bs4 import BeautifulSoup
+
+SCHEMA_VERSION = 6
 _SCHEMA = Path(__file__).parent / "schema.sql"
+
+
+def _announcement_text(body: str) -> str:
+    if "<" not in body:
+        return body
+    soup = BeautifulSoup(body, "html.parser")
+    for tag in soup.find_all(["p", "div", "li", "br", "h1", "h2", "h3"]):
+        tag.insert_after("\n")
+    return soup.get_text().strip()
 
 
 def now_utc() -> str:
@@ -63,6 +75,58 @@ class Store:
     def schema_version(self) -> int:
         row = self._conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
         return int(row["value"]) if row else 0
+
+    def save_roster(self, courses):
+        roster = [{"id": c.id, "code": c.course_id, "name": c.name} for c in courses]
+        self._conn.execute("INSERT OR REPLACE INTO meta VALUES ('course_roster', ?)",
+                           (json.dumps(roster, ensure_ascii=False),))
+
+    def browse_roster(self):
+        row = self._conn.execute("SELECT value FROM meta WHERE key='course_roster'").fetchone()
+        if row:
+            return {"items": json.loads(row[0]), "synced": True}
+        legacy = self._conn.execute("SELECT DISTINCT course_id FROM seen_entity ORDER BY course_id")
+        return {"items": [{"id": r[0], "name": r[0], "code": r[0]} for r in legacy], "synced": False}
+
+    def apply_dimension(self, changes, now, cid, dimension, scan_id):
+        with self._transaction():
+            inserted = sum(self._apply_change(change, now) for change in changes)
+            self._conn.execute("INSERT OR REPLACE INTO browse_generation VALUES (?, ?, ?)",
+                               (cid, dimension, scan_id))
+        return inserted
+
+    def browse_items(self, view, course, parent, month):
+        dimension, kind = {"contents": ("contents", "content"),
+                           "announcements": ("announcements", "announcement"),
+                           "schedule": ("columns", "column")}[view]
+        roster = self.browse_roster()
+        names = {c["id"]: c["name"] or c["code"] for c in roster["items"]}
+        rows = self._conn.execute("""
+            SELECT s.*, g.scan_id, o.manual_done FROM seen_entity s
+            LEFT JOIN browse_generation g ON g.course_id=s.course_id AND g.dimension=?
+            LEFT JOIN task_override o USING(entity_key)
+            LEFT JOIN task_hidden h USING(entity_key)
+            WHERE s.kind=? AND (?='' OR s.course_id=?)
+              AND (g.scan_id IS NULL OR g.scan_id=s.last_seen_scan)
+              AND (? !='schedule' OR (s.archived=0 AND h.entity_key IS NULL
+                   AND strftime('%Y-%m', s.due_utc, '+8 hours')=?))
+            """, (dimension, kind, course, course, view, month))
+        items = []
+        for r in rows:
+            if r["course_id"] not in names:
+                continue
+            data = json.loads(r["payload_json"])
+            if view == "contents" and (r["scan_id"] is None or (data.get("parent") or "") != parent):
+                continue
+            if view == "announcements":
+                data["body"] = _announcement_text(data.get("body") or "")
+            if view == "schedule":
+                data.update(due=r["due_utc"], done=bool(r["manual_done"] or
+                            r["grade_status"] in ("NeedsGrading", "Graded") or r["grade_score"] is not None))
+            items.append(dict(data, id=r["bb_id"], course=names[r["course_id"]]))
+        key = {"contents": "position", "announcements": "created", "schedule": "due"}[view]
+        items.sort(key=lambda i: i[key], reverse=view == "announcements")
+        return {"items": items}
 
     def close(self) -> None:
         self._conn.close()
@@ -150,26 +214,33 @@ class Store:
     # ---------------- core: 单事务写 seen + 事件 ----------------
     def apply_change(self, change: Change, now: str) -> int:
         """单事务: upsert seen_entity + INSERT OR IGNORE 每个事件。返回新插入事件数。"""
-        conn = self._conn
-        conn.execute("BEGIN IMMEDIATE")
+        with self._transaction():
+            return self._apply_change(change, now)
+
+    @contextmanager
+    def _transaction(self):
+        self._conn.execute("BEGIN IMMEDIATE")
         try:
-            self._upsert_seen(change.seen, now)
-            inserted = 0
-            for ev in change.events:
-                cur = conn.execute(
-                    "INSERT OR IGNORE INTO event"
-                    "(dedup_key, entity_key, event_type, state, title, detail, created_at) "
-                    "VALUES(?, ?, ?, 'PENDING_NOTIFY', ?, ?, ?)",
-                    (ev["dedup_key"], ev["entity_key"], ev["event_type"], ev["title"],
-                     ev.get("detail"), now),
-                )
-                if cur.rowcount > 0:
-                    inserted += 1
-            conn.execute("COMMIT")
-            return inserted
-        except Exception:
-            conn.execute("ROLLBACK")
+            yield
+            self._conn.execute("COMMIT")
+        except BaseException:
+            self._conn.execute("ROLLBACK")
             raise
+
+    def _apply_change(self, change, now):
+        self._upsert_seen(change.seen, now)
+        inserted = 0
+        for ev in change.events:
+            cur = self._conn.execute(
+                "INSERT OR IGNORE INTO event"
+                "(dedup_key, entity_key, event_type, state, title, detail, created_at) "
+                "VALUES(?, ?, ?, 'PENDING_NOTIFY', ?, ?, ?)",
+                (ev["dedup_key"], ev["entity_key"], ev["event_type"], ev["title"],
+                 ev.get("detail"), now),
+            )
+            if cur.rowcount > 0:
+                inserted += 1
+        return inserted
 
     def _upsert_seen(self, seen: dict, now: str) -> None:
         params = {

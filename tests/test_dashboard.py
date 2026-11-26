@@ -1,8 +1,9 @@
 import json
+import re
 import threading
 import urllib.request
 
-from bbsync.dashboard.server import INDEX_HTML, DashboardState, serve
+from bbsync.dashboard.server import DashboardState, serve
 from bbsync.diff import diff_columns
 from bbsync.models import Column, ColumnStatus
 from bbsync.store import Store
@@ -19,10 +20,6 @@ def _seed_db(db):
     ):
         s.apply_change(ch, NOW)
     s.close()
-
-
-def test_index_html_has_api_hooks():
-    assert "/api/tasks" in INDEX_HTML and "/api/done" in INDEX_HTML and "bbsync" in INDEX_HTML
 
 
 def test_dashboard_http_get_and_toggle(tmp_path):
@@ -49,7 +46,23 @@ def test_dashboard_http_get_and_toggle(tmp_path):
         d2 = json.loads(urllib.request.urlopen(base + "/api/tasks", timeout=5).read())
         assert d2["tasks"][0]["done"] is True  # 勾选已回写
 
+        def get(path):
+            with urllib.request.urlopen(base + path, timeout=5) as response:
+                return json.load(response)
+
+        assert get("/api/courses")["items"][0]["id"] == "_c"
+        assert get("/api/schedule?month=2026-07&course=_c")["items"][0]["done"]
+        assert not get("/api/schedule?month=2026-06")["items"]
+        assert get("/api/contents?course=_c") == get("/api/announcements") == {"items": []}
+
         html = urllib.request.urlopen(base + "/", timeout=5).read().decode()
         assert "bbsync" in html
+        assets = re.findall(r'(?:src|href)="(/static/[^"]+)"', html)
+        assert {path.rsplit(".", 1)[1] for path in assets} == {"css", "js"}
+        for path in assets:
+            with urllib.request.urlopen(base + path, timeout=5) as response:
+                mime = "text/css" if path.endswith(".css") else "text/javascript"
+                assert response.headers.get_content_type() == mime
+                assert response.read()
     finally:
         httpd.shutdown()

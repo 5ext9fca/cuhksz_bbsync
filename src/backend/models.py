@@ -72,6 +72,7 @@ class Content:
     has_children: bool = False
     created: str | None = None
     modified: str | None = None
+    parent_id: str | None = None
 
 
 @dataclass(frozen=True)
