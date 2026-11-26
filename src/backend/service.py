@@ -17,6 +17,8 @@ def _launchd(action, name, args):
     target = f"{domain}/{name}"
     if action == "status":
         return _run("launchctl", "print", target, check=False)
+    if action == "restart":
+        return _run("launchctl", "kickstart", "-k", target, check=False)
     if _run("launchctl", "print", target, check=False) == 0:
         _run("launchctl", "bootout", target)
     if action == "uninstall":
@@ -36,6 +38,8 @@ def _systemd(action, name, args):
     ctl = ("systemctl", "--user")
     if action == "status":
         return _run(*ctl, "status", "--no-pager", unit, check=False)
+    if action == "restart":
+        return _run(*ctl, "restart", unit, check=False)
     if action == "uninstall":
         if path.exists():
             _run(*ctl, "disable", "--now", unit)
@@ -67,6 +71,12 @@ $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
 """
     if action == "status":
         script += "if (!$task) { exit 1 }; $task | Select-Object TaskName,State"
+    elif action == "restart":
+        script += """
+if (!$task) { throw "Scheduled task not found: $name" }
+if ($task.State -eq 'Running') { Stop-ScheduledTask -InputObject $task }
+Start-ScheduledTask -InputObject $task
+"""
     else:
         script += "if ($task) { Stop-ScheduledTask -InputObject $task }\n"
         if action == "uninstall":

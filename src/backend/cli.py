@@ -461,7 +461,7 @@ def main(argv=None) -> int:
     names.set_defaults(fn=repair)
     sub.add_parser("sync", help="扫描动态并同步已配置的课程").set_defaults(fn=cmd_sync)
     daemon = sub.add_parser("daemon", help="定时同步或管理后台服务")
-    daemon.add_argument("action", nargs="?", choices=["install", "status", "uninstall"])
+    daemon.add_argument("action", nargs="?", choices=["install", "status", "restart", "uninstall"])
     daemon.add_argument("--home", help=argparse.SUPPRESS)
     daemon.set_defaults(fn=cmd_daemon)
     p_setup = sub.add_parser("setup", help="录入并保存学校账号密码到钥匙串")

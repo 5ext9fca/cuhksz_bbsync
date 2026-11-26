@@ -21,6 +21,7 @@ port = 8765
 ```sh
 bbsync daemon install
 bbsync daemon status
+bbsync daemon restart
 bbsync daemon uninstall
 ```
 

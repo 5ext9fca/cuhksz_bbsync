@@ -18,7 +18,7 @@ uv tool install .
 uv tool update-shell
 ```
 
-新开终端，在任意目录运行 `bbsync --help` 验证。更新源码后，在仓库根目录运行 `uv tool install --reinstall .`。若原先用项目虚拟环境安装过后台服务，在原来的 `BBSYNC_HOME` 下用新命令运行 `bbsync daemon install` 重新注册。
+新开终端，在任意目录运行 `bbsync --help` 验证。更新源码后，在仓库根目录运行 `uv tool install --reinstall .`。如果后台服务已使用这个工具环境，再运行 `bbsync daemon restart` 载入新版同步程序和看板。若原先用项目虚拟环境安装过后台服务，在原来的 `BBSYNC_HOME` 下用新命令运行 `bbsync daemon install` 重新注册。
 
 开发时也可以使用仓库内的虚拟环境。在 macOS 或 Linux 上运行：
 

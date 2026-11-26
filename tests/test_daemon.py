@@ -95,6 +95,19 @@ def test_service_lifecycle(tmp_path, monkeypatch, platform):
         assert f'"{paths.root.resolve()}"' in next(tmp_path.rglob("*.service")).read_text()
     else:
         assert calls[0][1]["env"]["BBSYNC_ARGS"].endswith(f'"{paths.root.resolve()}"')
+    calls.clear()
+    monkeypatch.setenv("BBSYNC_HOME", str(paths.root))
+    assert cli.main(["daemon", "restart"]) == 0
+    [(command, options)] = calls
+    if platform == "darwin":
+        assert command == ("launchctl", "kickstart", "-k", f"gui/1000/{data['Label']}")
+    elif platform == "linux":
+        assert command == ("systemctl", "--user", "restart", next(tmp_path.rglob("*.service")).name)
+    else:
+        script = command[-1]
+        assert options["env"]["BBSYNC_TASK"].startswith("org.bbsync.daemon.")
+        assert script.index("Stop-ScheduledTask") < script.index("Start-ScheduledTask")
+        assert "Register-ScheduledTask" not in script
     for _ in range(2):
         assert service.manage("uninstall", paths) == 0
     assert not list(tmp_path.rglob("*.plist")) and not list(tmp_path.rglob("*.service"))
