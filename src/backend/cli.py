@@ -182,7 +182,7 @@ def run_download(client, store, course, dest, *, now: str, paths=None, explicit_
     res = mirror(client, store, course, dest, now=now, layout=layout, explicit_dest=explicit_dest)
     lines = [
         f"下载完成：{course.course_id} → {base}",
-        f"  新下载 {res.downloaded}，本机复制 {res.copied}，跳过(已最新) {res.skipped}，失败 {res.failed}",
+        f"  新下载 {res.downloaded}，本机复制 {res.copied}，归档 {res.archived}，跳过(已最新) {res.skipped}，失败 {res.failed}",
     ]
     if res.errors:
         lines.append("  错误：" + "; ".join(res.errors[:5]))
@@ -415,7 +415,7 @@ def sync_once():
                         continue
                     result = mirror(client, store, course, cfg.download_dest, now=now_utc(), layout=layout)
                     failed |= bool(result.failed)
-                    lines.append(f"{course.course_id}：下载 {result.downloaded}，复制 {result.copied}，"
+                    lines.append(f"{course.course_id}：下载 {result.downloaded}，复制 {result.copied}，归档 {result.archived}，"
                                  f"跳过 {result.skipped}，失败 {result.failed}")
                     lines.extend(result.errors[:5])
                 except Exception as exc:

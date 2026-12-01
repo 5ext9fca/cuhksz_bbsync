@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -110,10 +111,43 @@ port = 8765
 """
 
 
+_GROUP_SLOT = re.compile(r"\{([A-Za-z_]\w*)\}")
+
+
+def _relative_directory(folder: str) -> Path:
+    relative = Path(folder)
+    windows = PureWindowsPath(folder)
+    if relative.anchor or windows.anchor or ".." in relative.parts or ".." in windows.parts:
+        raise ValueError("directory 必须位于课程目录内")
+    return relative
+
+
+def _expand_directory(directory: Path, match: re.Match[str]) -> Path:
+    def capture(slot: re.Match[str]) -> str:
+        value = match.group(slot[1])
+        if not value or value.endswith((".", " ")) or re.search(r'[<>:"/\\|?*\x00-\x1f]', value):
+            raise ValueError(f"directory 捕获组 {slot[1]} 不能用作目录名")
+        return value
+
+    return _relative_directory(_GROUP_SLOT.sub(capture, str(directory)))
+
+
 @dataclass
 class CourseLayout:
     root: Path | None
-    rules: list[tuple[str, Path]]
+    rules: list[tuple[str | re.Pattern[str], Path]]
+
+    def match_directory(self, filename: str) -> Path | None:
+        folded = filename.casefold()
+        for matcher, directory in self.rules:
+            if isinstance(matcher, str):
+                if matcher in folded:
+                    return Path(directory)
+                continue
+            match = matcher.search(filename)
+            if match:
+                return _expand_directory(directory, match)
+        return None
 
 
 def load_course_layout(directory: Path, course_id: str) -> CourseLayout | None:
@@ -146,14 +180,30 @@ def load_course_layout(directory: Path, course_id: str) -> CourseLayout | None:
     for i, rule in enumerate(data.get("rules", []), 1):
         if not isinstance(rule, dict):
             raise TypeError(f"{path}: rules[{i}] 必须是规则表")
-        keyword = rule.get("filename_contains")
-        if not isinstance(keyword, str) or not keyword.strip():
-            raise ValueError(f"{path}: rules[{i}].filename_contains 不能为空")
+        location = f"{path}: rules[{i}]"
+        keys = [key for key in ("filename_contains", "filename_regex") if key in rule]
+        if len(keys) != 1:
+            raise ValueError(f"{location} 必须指定 filename_contains 或 filename_regex 其中一项")
+        key = keys[0]
+        value = rule[key]
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{location}.{key} 不能为空")
         folder = rule.get("directory")
         if not isinstance(folder, str) or not folder.strip():
-            raise ValueError(f"{path}: rules[{i}].directory 不能为空")
-        relative = Path(folder)
-        if relative.anchor or ".." in relative.parts or PureWindowsPath(folder).anchor or ".." in PureWindowsPath(folder).parts:
-            raise ValueError(f"{path}: rules[{i}].directory 必须位于课程目录内")
-        rules.append((keyword.casefold(), relative))
+            raise ValueError(f"{location}.directory 不能为空")
+        try:
+            relative = _relative_directory(folder)
+            if key == "filename_regex":
+                matcher = re.compile(value, re.IGNORECASE)
+                literal = _GROUP_SLOT.sub("", folder)
+                if "{" in literal or "}" in literal:
+                    raise ValueError("directory 占位符必须使用 {组名}")
+                for name in _GROUP_SLOT.findall(folder):
+                    if name not in matcher.groupindex:
+                        raise ValueError(f"directory 引用了未知捕获组 {name}")
+            else:
+                matcher = value.casefold()
+        except (ValueError, re.error) as exc:
+            raise ValueError(f"{location}: {exc}") from exc
+        rules.append((matcher, relative))
     return CourseLayout(root, rules)

@@ -62,12 +62,24 @@ CREATE TABLE IF NOT EXISTS download (
     att_key          TEXT PRIMARY KEY,
     course_id        TEXT NOT NULL,
     local_path       TEXT NOT NULL,
+    layout_root      TEXT,
+    rule_directory   TEXT,
     src_modified_utc TEXT,
     size             INTEGER,
     status           TEXT NOT NULL DEFAULT 'done',
     updated_at       TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_download_path ON download(local_path);
+
+-- 当前文件已就位，旧文件尚待移入归档。
+CREATE TABLE IF NOT EXISTS pending_archive (
+    att_key TEXT PRIMARY KEY REFERENCES download(att_key),
+    root TEXT NOT NULL,
+    current_path TEXT NOT NULL,
+    source TEXT NOT NULL,
+    destination TEXT NOT NULL,
+    identity TEXT NOT NULL
+);
 
 -- 用户手动"删除"(隐藏)的作业；可从回收站恢复。仅影响展示，不影响 diff 去重。
 CREATE TABLE IF NOT EXISTS task_hidden (

@@ -136,3 +136,187 @@ def test_download_entry_uses_course_config(tmp_path, monkeypatch, capsys):
     root = tmp_path / "Course/MAT3007"
     assert str(root) in summary
     assert (root / "Content/slides1.pdf").is_file()
+
+
+def test_regex_download_uses_numbered_directory(tmp_path):
+    from bbsync.config import AppPaths
+
+    paths = AppPaths(tmp_path)
+    courses = tmp_path / "courses"
+    courses.mkdir()
+    (courses / "MAT3007.toml").write_text("""
+[[rules]]
+filename_regex = '^SLIDES(?P<num>[0-9]+)'
+directory = 'Labs/Lab{num}'
+[[rules]]
+filename_contains = 'slides'
+directory = 'Other'
+""")
+    run_download(DLClient(), Store(":memory:"), _course("MAT3007"), tmp_path, now=NOW, paths=paths)
+    assert (tmp_path / "MAT3007/Labs/Lab1/slides1.pdf").read_bytes() == b"x"
+
+
+@pytest.mark.parametrize("pattern,folder", [
+    ("(", "Lab"), ("Lab", "{missing}"), ("Lab", "{unclosed"),
+    ("Lab", "../outside"),
+])
+def test_invalid_regex_rule(tmp_path, pattern, folder):
+    from bbsync.config import load_course_layout
+
+    (tmp_path / "X.toml").write_text(f"[[rules]]\nfilename_regex = '{pattern}'\ndirectory = '{folder}'")
+    with pytest.raises(ValueError, match=r"X.toml: rules\[1\]"):
+        load_course_layout(tmp_path, "X")
+
+
+def test_regex_capture_cannot_inject_path(tmp_path):
+    from bbsync.config import load_course_layout
+
+    (tmp_path / "X.toml").write_text("[[rules]]\nfilename_regex = '(?P<name>.+)'\ndirectory = '{name}'")
+    layout = load_course_layout(tmp_path, "X")
+    with pytest.raises(ValueError, match="directory"):
+        layout.match_directory("../outside")
+
+
+@pytest.fixture
+def archive_course(tmp_path):
+    from bbsync.config import AppPaths
+
+    paths = AppPaths(tmp_path)
+    directory = tmp_path / "courses"
+    directory.mkdir()
+    course = _course("MAT3007")
+    root = tmp_path / course.course_id
+    store = Store(tmp_path / "test.db")
+    client = DLClient()
+
+    def sync(folder=None, **kwargs):
+        text = f'root = "{root.as_posix()}"\n'
+        if folder:
+            text += f'[[rules]]\nfilename_contains = "slides"\ndirectory = "{folder}"'
+        (directory / "MAT3007.toml").write_text(text)
+        return run_download(client, store, course, tmp_path, now=NOW, paths=paths, **kwargs)
+
+    sync()
+    return root, store, client, sync
+
+
+def test_archive_follows_rule_changes(archive_course):
+    root, store, _, sync = archive_course
+    old = root / "Content/slides1.pdf"
+    first = root / "Lectures/slides1.pdf"
+    conflict = root / "archive/Content/slides1.pdf"
+    conflict.parent.mkdir(parents=True)
+    conflict.write_bytes(b"user")
+    assert "归档 1" in sync("Lectures")
+    assert not old.exists()
+    assert first.read_bytes() == conflict.with_name("slides1 (2).pdf").read_bytes() == b"x"
+    assert conflict.read_bytes() == b"user"
+    assert "归档 1" in sync("Slides")
+    assert not first.exists()
+    assert (root / "archive/Lectures/slides1.pdf").read_bytes() == b"x"
+    assert "归档 1" in sync()
+    assert (root / "archive/Slides/slides1.pdf").read_bytes() == old.read_bytes()
+    assert store.search_downloads("slides") == [str(old)]
+    assert "归档 0" in sync()
+
+
+def test_archive_remote_update_and_missing_source(archive_course, monkeypatch):
+    root, _, client, sync = archive_course
+    old = root / "Content/slides1.pdf"
+    old.write_bytes(b"previous version")
+    monkeypatch.setattr(client, "walk_contents", lambda _: iter([
+        (["Content"], Content("_d1", "Slides", "resource/x-bb-document", modified="new"))
+    ]))
+    assert "归档 1" in sync("Lectures")
+    assert (root / "archive/Content/slides1.pdf").read_bytes() == b"previous version"
+    current = root / "Lectures/slides1.pdf"
+    assert current.read_bytes() == b"x"
+    current.unlink()
+    assert "归档 0" in sync("Slides")
+    assert (root / "Slides/slides1.pdf").read_bytes() == b"x"
+
+
+@pytest.mark.parametrize("interruption", ["before_move", "before_commit"])
+def test_archive_recovers_once(archive_course, monkeypatch, interruption):
+    root, store, _, sync = archive_course
+    def fail(*args):
+        raise OSError("archive interrupted")
+    with monkeypatch.context() as m:
+        if interruption == "before_move":
+            m.setattr("bbsync.downloader.finish_archive", fail)
+        else:
+            m.setattr(store, "finish_archive", fail)
+        assert "失败 1" in sync("Lectures")
+    assert store.search_downloads("slides") == [str(root / "Lectures/slides1.pdf")]
+    assert "归档 1" in sync("Lectures")
+    assert "归档 0" in sync("Lectures")
+    assert not (root / "Content/slides1.pdf").exists()
+    assert list((root / "archive/Content").iterdir()) == [root / "archive/Content/slides1.pdf"]
+
+
+def test_archive_refuses_symlink_and_replaced_source(archive_course):
+    root, _, _, sync = archive_course
+    outside = root.parent / "elsewhere"
+    outside.mkdir()
+    archive = root / "archive"
+    archive.symlink_to(outside, target_is_directory=True)
+    assert "失败 1" in sync("Lectures")
+    assert not list(outside.iterdir())
+    old = root / "Content/slides1.pdf"
+    assert old.read_bytes() == b"x"
+    archive.unlink()
+    old.unlink()
+    old.write_bytes(b"user")
+    assert "失败 1" in sync("Lectures")
+    assert old.read_bytes() == b"user"
+
+
+def test_explicit_dest_preserves_source_even_within_root(archive_course):
+    root, _, _, sync = archive_course
+    # The explicit parent happens to select the same course root.
+    assert "归档 0" in sync("Export", explicit_dest=True)
+    assert (root / "Content/slides1.pdf").read_bytes() == b"x"
+    assert "归档 0" in sync("Lectures")
+    assert (root / "Export/slides1.pdf").read_bytes() == b"x"
+
+
+def test_failed_local_copy_keeps_original_mapping(archive_course, monkeypatch):
+    root, store, _, sync = archive_course
+    def fail(*args):
+        raise OSError("disk full")
+    with monkeypatch.context() as m:
+        m.setattr("bbsync.downloader.shutil.copy2", fail)
+        assert "失败 1" in sync("Lectures")
+    assert store.search_downloads("slides") == [str(root / "Content/slides1.pdf")]
+    assert not (root / "archive").exists()
+    assert "归档 1" in sync("Lectures")
+
+
+def test_cross_device_archive_recovers_after_copy(archive_course, monkeypatch):
+    import errno
+    import os
+
+    root, _, _, sync = archive_course
+    source = root / "Content/slides1.pdf"
+    link = os.link
+    unlink = Path.unlink
+
+    def cross_device(old, new):
+        if old == source:
+            raise OSError(errno.EXDEV, "cross-device link")
+        return link(old, new)
+
+    def interrupt(path, *args, **kwargs):
+        if path == source:
+            raise OSError("interrupted before removing source")
+        return unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr("bbsync.archive.os.link", cross_device)
+        m.setattr(Path, "unlink", interrupt)
+        assert "失败 1" in sync("Lectures")
+    archived = root / "archive/Content/slides1.pdf"
+    assert not archived.samefile(source)
+    assert "归档 1" in sync("Lectures")
+    assert not source.exists()
+    assert list(archived.parent.iterdir()) == [archived]

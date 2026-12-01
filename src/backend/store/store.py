@@ -9,7 +9,7 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 _SCHEMA = Path(__file__).parent / "schema.sql"
 
 
@@ -68,9 +68,12 @@ class Store:
             )
 
     def _migrate(self, from_version: int) -> None:
-        # 目前各版本变更均为新增表（executescript 已用 IF NOT EXISTS 处理）。
-        # 未来非新增式变更（ALTER/数据迁移）在此按 from_version 顺序补。
-        return
+        if from_version < 7:
+            with self._transaction():
+                columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(download)")}
+                for name in ("layout_root", "rule_directory"):
+                    if name not in columns:
+                        self._conn.execute(f"ALTER TABLE download ADD COLUMN {name} TEXT")
 
     def schema_version(self) -> int:
         row = self._conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
@@ -524,14 +527,43 @@ class Store:
             )
         return out
 
+    def is_pending_archive_path(self, path):
+        return self._conn.execute(
+            "SELECT 1 FROM pending_archive WHERE source=? OR destination=? LIMIT 1", (path, path)
+        ).fetchone() is not None
+
+    def pending_archives(self, course_id, root):
+        return self._conn.execute(
+            "SELECT p.* FROM pending_archive p JOIN download d USING(att_key) "
+            "WHERE d.course_id=? AND p.root=?", (course_id, root)
+        ).fetchall()
+
+    def finish_archive(self, key):
+        self._conn.execute("DELETE FROM pending_archive WHERE att_key=?", (key,))
+
+    def set_archive_destination(self, key, destination):
+        self._conn.execute("UPDATE pending_archive SET destination=? WHERE att_key=?", (destination, key))
+
+    def remember_layout(self, key, root, rule):
+        self._conn.execute("UPDATE download SET layout_root=?, rule_directory=? WHERE att_key=?",
+                           (root, rule, key))
+
     def record_download(
-        self, att_key, course_id, local_path, src_modified, size, now, status="done"
+        self, att_key, course_id, local_path, src_modified, size, now, status="done", *,
+        layout_root=None, rule_directory=None, archive=None,
     ) -> None:
-        self._conn.execute(
-            "INSERT INTO download(att_key, course_id, local_path, src_modified_utc, size, "
-            "status, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(att_key) DO UPDATE SET local_path=excluded.local_path, "
-            "src_modified_utc=excluded.src_modified_utc, size=excluded.size, "
-            "status=excluded.status, updated_at=excluded.updated_at",
-            (att_key, course_id, local_path, src_modified, size, status, now),
-        )
+        with self._transaction():
+            self._conn.execute(
+                "INSERT INTO download(att_key, course_id, local_path, src_modified_utc, size, "
+                "status, updated_at, layout_root, rule_directory) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(att_key) DO UPDATE SET local_path=excluded.local_path, "
+                "src_modified_utc=excluded.src_modified_utc, size=excluded.size, "
+                "status=excluded.status, updated_at=excluded.updated_at, "
+                "layout_root=excluded.layout_root, rule_directory=excluded.rule_directory",
+                (att_key, course_id, local_path, src_modified, size, status, now, layout_root, rule_directory),
+            )
+            if archive:
+                self._conn.execute(
+                    "INSERT INTO pending_archive(att_key, root, current_path, source, destination, identity) "
+                    "VALUES(?, ?, ?, ?, ?, ?)", (att_key, layout_root, local_path, *archive),
+                )

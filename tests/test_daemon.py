@@ -128,7 +128,7 @@ def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
 
     def mirror(client, store, course, dest, **kwargs):
         seen.append(course.course_id)
-        return SimpleNamespace(downloaded=1, skipped=0, copied=0, failed=0, errors=[])
+        return SimpleNamespace(downloaded=1, skipped=0, copied=0, archived=0, failed=0, errors=[])
 
     monkeypatch.setattr(cli, "mirror", mirror)
     assert cli.sync_once() == ("scan ok", False)
