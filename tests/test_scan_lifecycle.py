@@ -185,3 +185,17 @@ def test_last_scan_is_absent_when_only_failed_or_running_attempts_exist(store):
     store.start_scan(FINISHED)
 
     assert store.last_scan_time() is None
+
+
+def test_report_distinguishes_empty_success_and_stale_failure(store):
+    store.begin_online("scan", PREVIOUS)
+    scanner.scan(FixtureClient(), store, UID, now=PREVIOUS, finished_at_fn=lambda: PREVIOUS)
+    report = store.begin_online("sync", STARTED)
+    scanner.scan(FixtureClient(failure="columns"), store, UID, now=STARTED,
+                 finished_at_fn=lambda: FINISHED)
+    store.save_online(dict(report, state="partial", finished_at=FINISHED))
+    dimensions = {r["dimension"]: r for r in store.online_report()["dimensions"]}
+    assert dimensions["columns"]["updated"] == PREVIOUS
+    assert dimensions["columns"]["error"]
+    assert dimensions["announcements"]["updated"] == FINISHED
+    assert "error" not in dimensions["announcements"]

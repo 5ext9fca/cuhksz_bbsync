@@ -981,3 +981,8 @@ h1 {
 #browsePanel .month-grid button { min-height:2.8rem; padding:.2em; }
 .announcement-body { white-space:pre-wrap; }
 #browsePanel label { display:block; margin:1rem 0; }
+
+.online-report { margin: 0 0 1rem; font-size: .9rem; }
+.online-report summary { cursor: pointer; }
+#onlineDimensions, #onlineIssues { white-space: pre-line; overflow-wrap: anywhere; line-height: 1.65; }
+#onlineDimensions:not(:empty), #onlineIssues:not(:empty) { margin-top: .5rem; }

@@ -138,16 +138,19 @@ class CourseLayout:
     rules: list[tuple[str | re.Pattern[str], Path]]
 
     def match_directory(self, filename: str) -> Path | None:
+        return self.match_rule(filename)[1]
+
+    def match_rule(self, filename: str) -> tuple[int | None, Path | None]:
         folded = filename.casefold()
-        for matcher, directory in self.rules:
+        for index, (matcher, directory) in enumerate(self.rules, 1):
             if isinstance(matcher, str):
                 if matcher in folded:
-                    return Path(directory)
+                    return index, Path(directory)
                 continue
             match = matcher.search(filename)
             if match:
-                return _expand_directory(directory, match)
-        return None
+                return index, _expand_directory(directory, match)
+        return None, None
 
 
 def load_course_layout(directory: Path, course_id: str) -> CourseLayout | None:

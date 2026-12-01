@@ -110,3 +110,28 @@ CREATE TABLE IF NOT EXISTS browse_generation (
     scan_id INTEGER NOT NULL,
     PRIMARY KEY(course_id, dimension)
 );
+
+-- 原始 BB 信息与本机文件名分开保存，以便离线重新匹配规则。
+CREATE TABLE IF NOT EXISTS attachment_origin (
+    att_key TEXT PRIMARY KEY REFERENCES download(att_key),
+    course_code TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    ancestors TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scan_issue (
+    scan_id INTEGER NOT NULL REFERENCES scan_run(id),
+    course_id TEXT NOT NULL,
+    dimension TEXT NOT NULL,
+    error TEXT NOT NULL,
+    PRIMARY KEY(scan_id, course_id, dimension)
+);
+
+CREATE TABLE IF NOT EXISTS mirror_status (
+    course_id TEXT PRIMARY KEY,
+    course_code TEXT NOT NULL,
+    attempt INTEGER NOT NULL,
+    last_success TEXT,
+    message TEXT NOT NULL,
+    failed INTEGER NOT NULL
+);

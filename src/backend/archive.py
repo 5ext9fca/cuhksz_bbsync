@@ -17,9 +17,9 @@ def _inside(root, path):
     return path.is_relative_to(root) and path.resolve() == root.resolve() / path.relative_to(root)
 
 
-def _vacant(path, store):
+def _vacant(path, store, reserved=()):
     return next(p for p in candidates(path)
-                if not p.exists() and not p.is_symlink() and not store.path_owner(str(p))
+                if p not in reserved and not p.exists() and not p.is_symlink() and not store.path_owner(str(p))
                 and not store.is_pending_archive_path(str(p)))
 
 
@@ -33,7 +33,7 @@ def rule_relocated(existing, root, previous, directory, bb_folder, rule, explici
             and (existing["rule_directory"] is not None or rule is not None))
 
 
-def prepare_archive(root, previous, key, store):
+def prepare_archive(root, previous, key, store, reserved=()):
     source = root / previous
     if not _inside(root, source) or not source.is_file() or store.path_owner(str(source)) != key:
         return None
@@ -41,7 +41,7 @@ def prepare_archive(root, previous, key, store):
     checksum = digest(source)
     if _identity(source) != identity:
         raise ValueError(f"旧文件已变化：{source}")
-    destination = _vacant(root / "archive" / previous, store)
+    destination = _vacant(root / "archive" / previous, store, reserved)
     return str(source), str(destination), f"{identity}:{checksum}"
 
 

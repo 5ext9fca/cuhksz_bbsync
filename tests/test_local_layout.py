@@ -1,0 +1,108 @@
+from contextlib import closing
+from pathlib import Path
+
+from bbsync import cli
+from bbsync.daemon import lock
+from bbsync.config import AppPaths
+from bbsync.store import Store
+
+
+def test_local_layout_cli(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
+    monkeypatch.setattr(cli, "_authed", lambda: (_ for _ in ()).throw(AssertionError("offline")))
+    root = tmp_path / "material"
+    (tmp_path / "courses").mkdir()
+    config = tmp_path / "courses/CS.toml"
+    config.write_text(f"root = '{root}'\n[[rules]]\nfilename_regex='Lab(?P<n>[0-9]+)'\ndirectory='labs/{'{n}'}'\n")
+    db = tmp_path / "state.db"
+    for index in (1, 2):
+        old = root / str(index) / "Lab1.pdf"
+        old.parent.mkdir(parents=True)
+        old.write_bytes(bytes([index]))
+        with closing(Store(db)) as store:
+            store.record_download(str(index), "_c", str(old), "m1", 1, "t", layout_root=str(root))
+            store.remember_origin(str(index), "CS", old.name, [str(index)])
+    assert cli.main(["config", "preview"]) == 0
+    preview = capsys.readouterr().out
+    assert not (root / "labs").exists()
+    assert "规则 1" in preview and "Lab1 (2).pdf" in preview
+    assert cli.main(["config", "apply"]) == 0
+    assert capsys.readouterr().out.replace("执行：", "预览：") == preview
+    assert (root / "labs/1/Lab1 (2).pdf").read_bytes() == bytes([2])
+    assert (root / "archive/2/Lab1.pdf").read_bytes() == bytes([2])
+    assert cli.main(["config", "apply", "CS"]) == 0
+    assert "已就位 2" in capsys.readouterr().out
+    with closing(Store(db)) as store:
+        assert not store.need_download("1", "m1", 1)
+        assert store.need_download("1", "m2", 1)
+        assert store.online_report() is None
+    config.unlink()
+    (tmp_path / "config.toml").write_text(f"[download]\ndest='{tmp_path}/new'")
+    assert cli.main(["config", "apply", "CS"]) == 0
+    assert (tmp_path / "new/CS/2/Lab1.pdf").is_file()
+    assert (root / "labs/1/Lab1 (2).pdf").is_file()
+    with lock(AppPaths(tmp_path), "work"):
+        assert cli.main(["config", "apply"]) == 1
+
+
+def test_missing_and_legacy_are_reported(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
+    (tmp_path / "courses").mkdir()
+    (tmp_path / "courses/CS.toml").write_text("[[rules]]\nfilename_contains='lab'\ndirectory='labs'")
+    old = tmp_path / "lab.pdf"
+    old.touch()
+    with closing(Store(tmp_path / "state.db")) as store:
+        for source in (old, tmp_path / "missing"):
+            store.record_download(source.name, "CS", str(source), "m", 0, "t")
+    assert cli.main(["config", "apply"]) == 1
+    output = capsys.readouterr().out
+    assert "缺少原始附件信息" in output and "本地源文件缺失" in output
+    assert old.exists()
+
+
+def test_resume_interrupted_archive(tmp_path, monkeypatch):
+    from bbsync import local_layout
+
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
+    root = tmp_path / "files"
+    (tmp_path / "courses").mkdir()
+    (tmp_path / "courses/CS.toml").write_text(
+        f"root='{root}'\n[[rules]]\nfilename_contains='lab'\ndirectory='labs'\n")
+    root.mkdir()
+    old = root / "lab.pdf"
+    old.write_bytes(b"original")
+    with closing(Store(tmp_path / "state.db")) as store:
+        store.record_download("key", "cid", str(old), "remote", 8, "t", layout_root=str(root))
+        store.remember_origin("key", "CS", old.name, [])
+    def interrupted(*_):
+        raise OSError("interrupted")
+    with monkeypatch.context() as patch:
+        patch.setattr(local_layout, "finish_archive", interrupted)
+        assert cli.main(["config", "apply"]) == 1
+    assert old.exists()
+    assert cli.main(["config", "apply"]) == 0
+    assert not old.exists()
+    assert (root / "labs/lab.pdf").read_bytes() == (root / "archive/lab.pdf").read_bytes()
+
+
+def test_persisted_online_failure_and_interrupted_run(tmp_path, monkeypatch):
+    from bbsync.dashboard.server import DashboardState
+
+    paths = AppPaths(tmp_path)
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
+    def unavailable():
+        raise RuntimeError("登录失败")
+
+    monkeypatch.setattr(cli, "_authed", unavailable)
+    assert cli.main(["sync"]) == 1
+    state = DashboardState(lambda: Store(paths.db_path), lambda: "2026-12-01", paths=paths)
+    with closing(Store(paths.db_path)) as store:
+        report = state.online_report(store)
+        assert report["state"] == "failed"
+        assert report["finished_at"] and "登录失败" in report["message"]
+        store.begin_online("daemon", "2026-12-01")
+        with lock(paths, "work"):
+            assert state.online_report(store)["state"] == "running"
+        assert state.online_report(store)["state"] == "interrupted"
+    with closing(Store(paths.db_path)) as store:
+        assert store.online_report()["state"] == "interrupted"

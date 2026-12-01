@@ -60,6 +60,21 @@ class DashboardState:
         finally:
             store.close()
 
+    def online_report(self, store):
+        from ..daemon import Busy, lock
+
+        report = store.online_report()
+        if self._paths and report and report["state"] == "running":
+            try:
+                with lock(self._paths, "work"):
+                    report = store.online_report()
+                    if report and report["state"] == "running":
+                        report["state"] = "interrupted"
+                        store.save_online({k: v for k, v in report.items() if k not in ("dimensions", "downloads")})
+            except Busy:
+                pass
+        return report
+
     def tasks_payload(self) -> dict:
         from ..summary import build_session_summary
 
@@ -71,6 +86,7 @@ class DashboardState:
                 "pending": store.submitted_ungraded(),  # 已提交待批改
                 "hidden": store.hidden_tasks(),          # 已删除(回收站)
                 "last_scan": store.last_scan_time(),
+                "online_report": self.online_report(store),
                 "summary": build_session_summary(store, self._now()),
                 "scan": scan_status,
             }

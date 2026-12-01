@@ -169,6 +169,7 @@ async function load() {
     if (seq !== LOAD_SEQUENCE) return false;
     const previousScan = STATE?.last_scan;
     STATE = data;
+    renderOnlineReport(data.online_report);
     if (view !== "tasks" && previousScan !== data.last_scan) showBrowse();
     LOAD_ERROR = false;
     if (!scanRequestPending) syncScanStatus(data.scan);
@@ -246,4 +247,31 @@ async function hide(key, h) {
     { hidden: h },
     h ? "已隐藏，可在“已隐藏”中恢复。" : "已恢复到任务清单。",
   );
+}
+
+function renderOnlineReport(report) {
+  const summary = $("#onlineSummary");
+  if (!summary) return;
+  const states = {running: "进行中", failed: "失败", ok: "成功", success: "成功",
+                  partial: "部分完成", interrupted: "已中断"};
+  const labels = {columns: "作业与成绩", announcements: "公告", contents: "课件目录"};
+  const time = value => value ? fmt(parseUTC(value)) : "暂无记录";
+  const details = [], issues = [];
+  summary.textContent = report
+    ? `最近${({daemon: "定时同步", sync: "同步", scan: "扫描"})[report.kind] || "同步"} · ${states[report.state] || report.state} · ${time(report.started_at)}${report.finished_at ? " → " + time(report.finished_at) : ""}`
+    : "暂无同步记录";
+  for (const item of report?.dimensions || []) {
+    const title = `${item.course} · ${labels[item.dimension] || item.dimension}`;
+    details.push(`${title} · 数据更新于 ${time(item.updated)}`);
+    if (item.error) issues.push(`${title}读取失败，上次成功：${time(item.updated)}`);
+  }
+  for (const item of report?.downloads || []) {
+    if (item.failed) issues.push(`${item.course_code} · 附件整理失败，上次成功：${time(item.last_success)}`);
+  }
+  if (report?.message) {
+    if (report.state === "failed") issues.push(report.message);
+    else details.push(report.message);
+  }
+  $("#onlineDimensions").textContent = details.join("\n");
+  $("#onlineIssues").textContent = issues.join("\n");
 }

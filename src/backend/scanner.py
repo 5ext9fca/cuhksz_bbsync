@@ -95,6 +95,9 @@ def scan(
         # ---- 阶段二：串行 diff + 写库(保证不变量) ----
         store.save_roster(courses)
         for b in bundles:
+            for dim, error in (("columns", b.col_err), ("announcements", b.ann_err), ("contents", b.con_err)):
+                if error:
+                    store.record_issue(scan_id, b.course.id, dim, error)
             res.new_events += _process_columns(store, b, scan_id, now, res.failures)
             res.new_events += _process_announcements(store, b, scan_id, now, res.failures)
             if include_contents:

@@ -259,13 +259,39 @@ def cmd_whoami(_args) -> int:
     return 0
 
 
-def cmd_scan(_args) -> int:
+def _online(kind, operation):
+    from contextlib import closing
+    from .logging_setup import redact
+
+    paths = AppPaths()
+    paths.ensure_dirs()
+    with closing(Store(paths.db_path)) as store:
+        report = store.begin_online(kind, now_utc())
+        try:
+            message, failed = operation()
+        except Exception as exc:
+            report.update(state="failed", message=redact(str(exc)), finished_at=now_utc())
+            store.save_online(report)
+            raise
+        report.update(state="partial" if failed else "ok", message=redact(message),
+                      finished_at=now_utc())
+        store.save_online(report)
+        return message, failed
+
+
+def _scan_once():
     client, store, paths = _authed()
-    cfg = load_config(paths.config_path)
-    print(run_scan(
-        client, store, MacNotifier(), now=now_utc(),
-        course_filter=make_course_filter(cfg), archive_weeks=cfg.archive_overdue_weeks,
-    ))
+    try:
+        cfg = load_config(paths.config_path)
+        return _scan_report(client, store, MacNotifier(), now=now_utc(),
+                            course_filter=make_course_filter(cfg), archive_weeks=cfg.archive_overdue_weeks)
+    finally:
+        store.close()
+
+
+def cmd_scan(_args) -> int:
+    message, _ = _online("scan", _scan_once)
+    print(message)
     return 0
 
 
@@ -401,12 +427,21 @@ def sync_once():
                 client, store, MacNotifier(), now=now_utc(),
                 course_filter=make_course_filter(cfg), archive_weeks=cfg.archive_overdue_weeks,
             )
+            scan_error = None
         except Exception as exc:
+            scan_error = exc
             summary, failed = f"扫描失败：{exc}", True
+        any_mirror_success = False
         lines = [summary]
         directory = paths.root / "courses"
         if any(directory.glob("*.toml")):
-            for course in client.list_courses(client.get_me().id):
+            try:
+                courses = client.list_courses(client.get_me().id)
+            except Exception as exc:
+                if scan_error:
+                    raise
+                return f"{summary}\n附件整理失败：无法读取课程列表（{exc}）", True
+            for course in courses:
                 if not course.is_active:
                     continue
                 try:
@@ -417,17 +452,22 @@ def sync_once():
                     failed |= bool(result.failed)
                     lines.append(f"{course.course_id}：下载 {result.downloaded}，复制 {result.copied}，归档 {result.archived}，"
                                  f"跳过 {result.skipped}，失败 {result.failed}")
+                    store.record_mirror_status(course, lines[-1], bool(result.failed), now_utc())
+                    any_mirror_success |= not result.failed or bool(result.downloaded + result.copied + result.skipped)
                     lines.extend(result.errors[:5])
                 except Exception as exc:
+                    store.record_mirror_status(course, type(exc).__name__, True, now_utc())
                     lines.append(f"{course.course_id}：{exc}")
                     failed = True
+        if scan_error and not any_mirror_success:
+            raise RuntimeError("\n".join(lines)) from scan_error
         return "\n".join(lines), failed
     finally:
         store.close()
 
 
 def cmd_sync(_args):
-    summary, failed = sync_once()
+    summary, failed = _online("sync", sync_once)
     print(summary)
     return int(failed)
 
@@ -446,7 +486,7 @@ def cmd_daemon(args):
 
     previous = signal.signal(signal.SIGTERM, terminate)
     try:
-        return run_daemon(AppPaths(), sync_once)
+        return run_daemon(AppPaths(), lambda: _online("daemon", sync_once))
     finally:
         signal.signal(signal.SIGTERM, previous)
 
@@ -488,7 +528,20 @@ def main(argv=None) -> int:
     p_find = sub.add_parser("find", help="在已下载课件中按关键词检索(本地, 不联网)")
     p_find.add_argument("kw", help="文件名/路径/课程 关键词")
     p_find.set_defaults(fn=cmd_find)
-    sub.add_parser("config", help="查看/生成配置文件").set_defaults(fn=cmd_config)
+    from .snapshot import run_snapshot
+    config = sub.add_parser("config", help="查看配置或管理配置快照")
+    config.set_defaults(fn=cmd_config)
+    actions = config.add_subparsers(dest="action")
+    from .local_layout import run_layout
+    for action, description in (("preview", "预览课件整理"), ("apply", "离线整理本地课件")):
+        command = actions.add_parser(action, help=description)
+        command.add_argument("course", nargs="?", help="本地课程代码")
+        command.set_defaults(fn=run_layout)
+    for action, help_text in (("export", "导出配置快照"), ("import", "合并导入配置快照")):
+        command = actions.add_parser(action, help=help_text)
+        command.add_argument("snapshot", type=Path, metavar="ZIP")
+        command.add_argument("--yes", action="store_true", help="同意覆盖已有文件")
+        command.set_defaults(fn=run_snapshot)
     sub.add_parser("doctor", help="健康自检(凭据/会话/数据库/端口)").set_defaults(fn=cmd_doctor)
     p_un = sub.add_parser("uninstall", help="清除凭据/会话(可选数据库)")
     p_un.add_argument("--purge-db", action="store_true", help="同时删除本地数据库")

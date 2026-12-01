@@ -48,13 +48,13 @@ def course_base(course, dest, layout=None, explicit_dest=False):
     return Path(dest).expanduser() / _safe(course.course_id or course.id)
 
 
-def _available_target(folder, att, store, key, previous, source):
+def available_target(folder, filename, store, key, previous, source, reserved=()):
     if (previous and previous.parent == folder and store.path_owner(str(previous)) == key and not previous.is_symlink()
             and (previous.is_file() or not previous.exists())):
         return previous
-    original = folder / _safe(att.file_name)
+    original = folder / _safe(filename)
     for target in candidates(original):
-        if target.is_symlink() or store.path_owner(str(target)) or store.is_pending_archive_path(str(target)):
+        if target in reserved or target.is_symlink() or store.path_owner(str(target)) or store.is_pending_archive_path(str(target)):
             continue
         if not target.exists() or target.is_file() and digest(target) == digest(source):
             return target
@@ -118,6 +118,7 @@ def _mirror(client, store, course, dest, now, layout, explicit_dest):
                     and previous.is_file() and not previous.is_symlink()):
                 if (existing["layout_root"], existing["rule_directory"]) != (layout_root, rule):
                     store.remember_layout(att_key, layout_root, rule)
+                store.remember_origin(att_key, course.course_id or course.id, att.file_name, ancestors)
                 res.skipped += 1
                 continue
             if att_key in blocked and previous.parent != directory:
@@ -150,12 +151,13 @@ def _mirror(client, store, course, dest, now, layout, explicit_dest):
                         size = client.download_attachment(
                             course.id, content.id, att.id, str(staged), progress=progress
                         )
-                    target = _available_target(directory, att, store, att_key, previous, staged)
+                    target = available_target(directory, att.file_name, store, att_key, previous, staged)
                     if target == previous or not target.exists():
                         staged.replace(target)
                 store.record_download(
                     att_key, course.id, str(target), content.modified, size, now,
                     layout_root=layout_root, rule_directory=rule, archive=archive,
+                    origin=(course.course_id or course.id, att.file_name, ancestors),
                 )
                 if copied:
                     res.copied += 1

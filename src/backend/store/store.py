@@ -79,6 +79,76 @@ class Store:
         row = self._conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
         return int(row["value"]) if row else 0
 
+    def remember_origin(self, key, course_code, filename, ancestors):
+        self._conn.execute("INSERT OR REPLACE INTO attachment_origin VALUES (?, ?, ?, ?)",
+                           (key, course_code, filename, json.dumps(ancestors)))
+
+    def local_attachments(self):
+        return self._conn.execute("""
+            SELECT d.*, o.course_code, o.filename, o.ancestors
+            FROM download d LEFT JOIN attachment_origin o USING(att_key)
+            WHERE d.status='done' ORDER BY d.course_id, d.att_key
+        """).fetchall()
+
+    def record_issue(self, scan_id, course, dimension, error):
+        self._conn.execute("INSERT OR REPLACE INTO scan_issue VALUES(?,?,?,?)",
+                           (scan_id, course, dimension, error))
+
+    def online_report(self):
+        row = self._conn.execute("SELECT value FROM meta WHERE key='online_report'").fetchone()
+        report = json.loads(row[0]) if row else None
+        latest = self._conn.execute("SELECT * FROM scan_run ORDER BY id DESC LIMIT 1").fetchone()
+        if not report:
+            if not latest:
+                return None
+            report = dict(kind="scan", state=latest["status"], started_at=latest["started_at"],
+                          finished_at=latest["finished_at"], message="", previous_scan=latest["id"]-1)
+        roster = {c["id"]: c["code"] for c in self.browse_roster()["items"]}
+        dimensions = {(cid, dim): dict(course=code or cid, dimension=dim, updated=None)
+                      for cid, code in roster.items() for dim in ("columns", "announcements", "contents")}
+        for r in self._conn.execute("""
+            SELECT g.course_id, g.dimension, s.finished_at, s.started_at
+            FROM browse_generation g JOIN scan_run s ON s.id=g.scan_id
+        """):
+            cid, dim = r["course_id"], r["dimension"]
+            dimensions[cid, dim] = dict(course=roster.get(cid) or cid, dimension=dim,
+                                        updated=r["finished_at"] or r["started_at"])
+        if latest and latest["id"] > report["previous_scan"]:
+            for r in self._conn.execute("SELECT * FROM scan_issue WHERE scan_id=?", (latest["id"],)):
+                cid, dim = r["course_id"], r["dimension"]
+                item = dimensions.setdefault((cid, dim), dict(course=roster.get(cid) or cid,
+                                                              dimension=dim, updated=None))
+                item["error"] = r["error"]
+        downloads = [dict(r) for r in self._conn.execute(
+            "SELECT * FROM mirror_status WHERE attempt=? ORDER BY course_code",
+            (report.get("attempt", 0),))]
+        return dict(report, dimensions=list(dimensions.values()), downloads=downloads)
+
+    def record_mirror_status(self, course, message, failed, now):
+        row = self._conn.execute("SELECT value FROM meta WHERE key='online_report'").fetchone()
+        if not row:
+            return
+        attempt = json.loads(row[0])["attempt"]
+        self._conn.execute("""
+            INSERT INTO mirror_status VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(course_id) DO UPDATE SET course_code=excluded.course_code,
+            attempt=excluded.attempt, last_success=COALESCE(excluded.last_success, mirror_status.last_success),
+            message=excluded.message, failed=excluded.failed
+        """, (course.id, course.course_id or course.id, attempt, None if failed else now, message, failed))
+
+    def begin_online(self, kind, now):
+        previous = self._conn.execute("SELECT COALESCE(MAX(id),0) FROM scan_run").fetchone()[0]
+        row = self._conn.execute("SELECT value FROM meta WHERE key='online_report'").fetchone()
+        attempt = json.loads(row[0]).get("attempt", 0) + 1 if row else 1
+        report = dict(kind=kind, attempt=attempt, started_at=now, finished_at=None, state="running",
+                      previous_scan=previous, message="")
+        self.save_online(report)
+        return report
+
+    def save_online(self, report):
+        self._conn.execute("INSERT OR REPLACE INTO meta VALUES ('online_report', ?)",
+                           (json.dumps(report, ensure_ascii=False),))
+
     def save_roster(self, courses):
         roster = [{"id": c.id, "code": c.course_id, "name": c.name} for c in courses]
         self._conn.execute("INSERT OR REPLACE INTO meta VALUES ('course_roster', ?)",
@@ -532,10 +602,10 @@ class Store:
             "SELECT 1 FROM pending_archive WHERE source=? OR destination=? LIMIT 1", (path, path)
         ).fetchone() is not None
 
-    def pending_archives(self, course_id, root):
+    def pending_archives(self, course_id, root=None):
         return self._conn.execute(
             "SELECT p.* FROM pending_archive p JOIN download d USING(att_key) "
-            "WHERE d.course_id=? AND p.root=?", (course_id, root)
+            "WHERE d.course_id=? AND (? IS NULL OR p.root=?)", (course_id, root, root)
         ).fetchall()
 
     def finish_archive(self, key):
@@ -550,7 +620,7 @@ class Store:
 
     def record_download(
         self, att_key, course_id, local_path, src_modified, size, now, status="done", *,
-        layout_root=None, rule_directory=None, archive=None,
+        layout_root=None, rule_directory=None, archive=None, origin=None,
     ) -> None:
         with self._transaction():
             self._conn.execute(
@@ -562,6 +632,8 @@ class Store:
                 "layout_root=excluded.layout_root, rule_directory=excluded.rule_directory",
                 (att_key, course_id, local_path, src_modified, size, status, now, layout_root, rule_directory),
             )
+            if origin is not None:
+                self.remember_origin(att_key, *origin)
             if archive:
                 self._conn.execute(
                     "INSERT INTO pending_archive(att_key, root, current_path, source, destination, identity) "
