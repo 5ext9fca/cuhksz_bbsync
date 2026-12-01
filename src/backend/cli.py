@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import closing, contextmanager
 import getpass
 import sys
 from datetime import timedelta
@@ -37,18 +38,19 @@ def _identity_summary(client: BbClient) -> str:
     return f"已登录：{name}（uid={me.id}）\n课程：共 {len(courses)} 门，在读 {len(active)} 门"
 
 
+@contextmanager
+def _local_store(paths):
+    paths.ensure_dirs()
+    with closing(Store(paths.db_path)) as store:
+        yield store
+
+
+@contextmanager
 def _authed():
-    """会话缓存版登录：复用 cookie，失效才重登。返回 (client, store, paths)。"""
     creds = load_credentials()
     paths = AppPaths()
-    paths.ensure_dirs()
-    store = Store(paths.db_path)
-
-    try:
-        return sync.authenticated_client(paths, store, creds), store, paths
-    except BaseException:
-        store.close()
-        raise
+    with _local_store(paths) as store:
+        yield sync.authenticated_client(paths, store, creds), store, paths
 
 
 def run_whoami(transport: Transport, creds: Credentials, login_fn=adfs_login) -> str:
@@ -207,11 +209,8 @@ def cmd_setup(args) -> int:
 
 
 def cmd_whoami(_args) -> int:
-    client, store, _paths = _authed()
-    try:
+    with _authed() as (client, _, _paths):
         print(_identity_summary(client))
-    finally:
-        store.close()
     return 0
 
 
@@ -235,10 +234,8 @@ def cmd_config(_args) -> int:
 
 
 def cmd_find(args) -> int:
-    paths = AppPaths()
-    paths.ensure_dirs()
-    store = Store(paths.db_path)
-    hits = store.search_downloads(args.kw)
+    with _local_store(AppPaths()) as store:
+        hits = store.search_downloads(args.kw)
     if not hits:
         print(f"未找到匹配 '{args.kw}' 的已下载文件（先 bbsync download 下载课件）")
     else:
@@ -270,21 +267,21 @@ def cmd_uninstall(args) -> int:
 
 
 def cmd_courses(_args) -> int:
-    client, _store, _paths = _authed()
-    me = client.get_me()
-    active = [c for c in client.list_courses(me.id) if c.is_active]
-    print(format_courses(active))
+    with _authed() as (client, _store, _paths):
+        me = client.get_me()
+        active = [c for c in client.list_courses(me.id) if c.is_active]
+        print(format_courses(active))
     return 0
 
 
 def cmd_download(args) -> int:
-    client, store, paths = _authed()
-    cfg = load_config(paths.config_path)
-    me = client.get_me()
-    active = [c for c in client.list_courses(me.id) if c.is_active]
-    course = pick_course(active, args.ref)
-    dest = Path(args.dest).expanduser() if args.dest else Path(cfg.download_dest).expanduser()
-    print(run_download(client, store, course, dest, now=now_utc(), paths=paths, explicit_dest=bool(args.dest)))
+    with _authed() as (client, store, paths):
+        cfg = load_config(paths.config_path)
+        me = client.get_me()
+        active = [c for c in client.list_courses(me.id) if c.is_active]
+        course = pick_course(active, args.ref)
+        dest = Path(args.dest).expanduser() if args.dest else Path(cfg.download_dest).expanduser()
+        print(run_download(client, store, course, dest, now=now_utc(), paths=paths, explicit_dest=bool(args.dest)))
     return 0
 
 
@@ -311,34 +308,26 @@ def cmd_dashboard(args) -> int:
 
 
 def cmd_tasks(_args) -> int:
-    paths = AppPaths()
-    paths.ensure_dirs()
-    store = Store(paths.db_path)
-    print(format_tasks(store.actionable_tasks(), now_utc()))
+    with _local_store(AppPaths()) as store:
+        print(format_tasks(store.actionable_tasks(), now_utc()))
     return 0
 
 
 def cmd_pending(_args) -> int:
-    paths = AppPaths()
-    paths.ensure_dirs()
-    store = Store(paths.db_path)
-    print(format_pending(store.submitted_ungraded()))
+    with _local_store(AppPaths()) as store:
+        print(format_pending(store.submitted_ungraded()))
     return 0
 
 
 def cmd_done(args) -> int:
-    paths = AppPaths()
-    paths.ensure_dirs()
-    store = Store(paths.db_path)
-    print(run_mark_done(store, args.n, done=True, now=now_utc()))
+    with _local_store(AppPaths()) as store:
+        print(run_mark_done(store, args.n, done=True, now=now_utc()))
     return 0
 
 
 def cmd_undone(args) -> int:
-    paths = AppPaths()
-    paths.ensure_dirs()
-    store = Store(paths.db_path)
-    print(run_mark_done(store, args.n, done=False, now=now_utc()))
+    with _local_store(AppPaths()) as store:
+        print(run_mark_done(store, args.n, done=False, now=now_utc()))
     return 0
 
 

@@ -130,7 +130,8 @@ def test_download_entry_uses_course_config(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     (directory / "MAT3007.toml").write_text('root = "~/Course/MAT3007"')
     store = Store(":memory:")
-    monkeypatch.setattr(cli, "_authed", lambda: (client, store, paths))
+    from contextlib import nullcontext
+    monkeypatch.setattr(cli, "_authed", lambda: nullcontext((client, store, paths)))
     cli.cmd_download(SimpleNamespace(ref="MAT3007", dest=None))
     summary = capsys.readouterr().out
     root = tmp_path / "Course/MAT3007"

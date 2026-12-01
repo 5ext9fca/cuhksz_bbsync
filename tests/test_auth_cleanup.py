@@ -20,7 +20,8 @@ def test_missing_credentials_do_not_open_store(tmp_path, monkeypatch):
         cli, "load_credentials", Mock(side_effect=CredentialError("未找到凭据"))
     )
     with pytest.raises(CredentialError):
-        cli._authed()
+        with cli._authed():
+            pytest.fail("authentication unexpectedly succeeded")
     store_type.assert_not_called()
 
 
@@ -32,7 +33,8 @@ def test_auth_failure_closes_open_store(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.sync, "CurlCffiTransport", Mock())
     monkeypatch.setattr(cli.sync, "ensure_session", Mock(side_effect=RuntimeError("offline")))
     with pytest.raises(RuntimeError, match="offline"):
-        cli._authed()
+        with cli._authed():
+            pytest.fail("authentication unexpectedly succeeded")
     store.close.assert_called_once_with()
 
 
@@ -58,7 +60,8 @@ def test_authed_connection_failure_does_not_attempt_adfs_login(cached_auth, monk
     monkeypatch.setattr(transport, "request", request)
 
     with pytest.raises(TransportError, match="connection unavailable"):
-        cli._authed()
+        with cli._authed():
+            pytest.fail("authentication unexpectedly succeeded")
 
     assert request.call_count == 1
     login.assert_not_called()
@@ -78,7 +81,8 @@ def test_authed_unusable_identity_response_does_not_relogin(cached_auth, status,
     transport.routes[("GET", ME_URL)] = Response(status, {"Content-Type": content_type}, body, ME_URL)
 
     with pytest.raises(TransportError):
-        cli._authed()
+        with cli._authed():
+            pytest.fail("authentication unexpectedly succeeded")
 
     assert transport.calls == [("GET", ME_URL)]
     login.assert_not_called()
@@ -88,12 +92,9 @@ def test_authed_explicit_401_refreshes_cached_session(cached_auth):
     transport, _, login = cached_auth
     transport.routes[("GET", ME_URL)] = Response(401, {}, "", ME_URL)
 
-    _, store, _ = cli._authed()
-    try:
+    with cli._authed():
         assert transport.calls == [("GET", ME_URL)]
         login.assert_called_once()
-    finally:
-        store.close()
 
 
 def test_authed_valid_identity_keeps_cached_session(cached_auth):
@@ -102,9 +103,26 @@ def test_authed_valid_identity_keeps_cached_session(cached_auth):
         200, {"Content-Type": "application/json"}, '{"id":"_100_1","userName":"test"}', ME_URL,
     )
 
-    _, store, _ = cli._authed()
-    try:
+    with cli._authed():
         assert transport.calls == [("GET", ME_URL)]
         login.assert_not_called()
-    finally:
-        store.close()
+
+
+@pytest.mark.parametrize("command, failure", [
+    (["tasks"], None), (["find", "slides"], "query"),
+    (["download", "missing"], "selection"), (["download", "1"], "download"),
+])
+def test_command_closes_store(tmp_path, monkeypatch, command, failure):
+    from types import SimpleNamespace
+    store = Mock()
+    store.actionable_tasks.return_value = []
+    store.search_downloads.side_effect = RuntimeError("query")
+    client = Mock()
+    client.list_courses.return_value = [SimpleNamespace(course_id="CS", is_active=True)]
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
+    monkeypatch.setattr(cli, "Store", lambda _: store)
+    monkeypatch.setattr(cli, "load_credentials", Mock())
+    monkeypatch.setattr(cli.sync, "authenticated_client", lambda *_: client)
+    monkeypatch.setattr(cli, "run_download", Mock(side_effect=RuntimeError("download")))
+    assert cli.main(command) == int(failure is not None)
+    store.close.assert_called_once_with()
