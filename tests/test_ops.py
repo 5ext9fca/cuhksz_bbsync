@@ -82,10 +82,10 @@ def test_archive_overdue_hides_old_undone():
     ]
     sts = {"_old": ColumnStatus("None"), "_new": ColumnStatus("None")}
     for ch in diff_columns({}, cols, sts, cid="_c", suppress=False):
-        s.apply_change(ch, NOW, "_c", 1)
-    assert len(s.actionable_tasks()) == 2
-    assert s.archive_overdue(NOW, weeks=4) == 1  # Old 逾期 >4 周
-    assert [t["name"] for t in s.actionable_tasks()] == ["New"]
+        s.scans.apply_change(ch, NOW, "_c", 1)
+    assert len(s.tasks.actionable_tasks()) == 2
+    assert s.tasks.archive_overdue(NOW, weeks=4) == 1  # Old 逾期 >4 周
+    assert [t["name"] for t in s.tasks.actionable_tasks()] == ["New"]
 
 
 # ---------- doctor ----------

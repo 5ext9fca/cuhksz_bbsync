@@ -50,6 +50,9 @@ class DirectoryItem:
 
 
 class BrowseQueries:
+    def __init__(self, connection):
+        self._conn = connection
+
     def browse_roster(self):
         row = self._conn.execute("SELECT value FROM meta WHERE key='latest_scope'").fetchone()
         if row:

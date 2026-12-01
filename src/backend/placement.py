@@ -36,7 +36,7 @@ def available_target(folder, filename, store, key, previous, source, reserved=()
     if (
         previous
         and previous.parent == folder
-        and store.path_owner(str(previous)) == key
+        and store.attachments.path_owner(str(previous)) == key
         and not previous.is_symlink()
         and (previous.is_file() or not previous.exists())
     ):
@@ -46,8 +46,8 @@ def available_target(folder, filename, store, key, previous, source, reserved=()
         if (
             target in reserved
             or target.is_symlink()
-            or store.path_owner(str(target))
-            or store.is_pending_archive_path(str(target))
+            or store.attachments.path_owner(str(target))
+            or store.attachments.is_pending_archive_path(str(target))
         ):
             continue
         if not target.exists() or target.is_file() and digest(target) == digest(source):

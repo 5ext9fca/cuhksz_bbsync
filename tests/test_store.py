@@ -12,11 +12,11 @@ def test_memory_store_schema_version():
 def test_file_store_persists_and_no_rebuild(tmp_path):
     db = tmp_path / "state.db"
     s = Store(db)
-    s.establish_baseline("_c1", "columns", now_utc())
+    s.scans.establish_baseline("_c1", "columns", now_utc())
     s.close()
     s2 = Store(db)
     assert s2.schema_version() == 8
-    assert s2.baseline_established("_c1", "columns") is True
+    assert s2.scans.baseline_established("_c1", "columns") is True
     s2.close()
 
 
@@ -57,8 +57,8 @@ def test_migration_from_v6_preserves_legacy_attachment(tmp_path):
         )
     store = Store(path)
     assert store.schema_version() == 8
-    assert store.get_download("att:course:doc:slides")["layout_root"] is None
-    assert store.search_downloads("slides") == [str(source)]
+    assert store.attachments.get_download("att:course:doc:slides")["layout_root"] is None
+    assert store.attachments.search_downloads("slides") == [str(source)]
 
     class Client:
         def walk_contents(self, cid):
@@ -73,9 +73,9 @@ def test_migration_from_v6_preserves_legacy_attachment(tmp_path):
     layout = CourseLayout(root, [ContainsRule("slides", Path("lectures"))])
     result = mirror(Client(), store, course, tmp_path, now=now_utc(), layout=layout)
     assert (result.copied, result.archived, result.failed) == (1, 1, 0)
-    assert store.search_downloads("slides") == [str(root / "lectures/slides.pdf")]
+    assert store.attachments.search_downloads("slides") == [str(root / "lectures/slides.pdf")]
     assert (root / "archive/slides.pdf").read_bytes() == b"x"
-    assert store.pending_archives("course") == []
+    assert store.attachments.pending_archives("course") == []
     store.close()
 
 
@@ -86,13 +86,13 @@ def test_archive_registration_failure_preserves_previous_download(tmp_path):
     import pytest
 
     with closing(Store(tmp_path / "state.db")) as store:
-        store.record_download("key", "course", "old", "m1", 1, "t")
+        store.attachments.record_download("key", "course", "old", "m1", 1, "t")
         store._conn.execute("""
             CREATE TRIGGER reject_archive AFTER INSERT ON pending_archive
             BEGIN SELECT RAISE(ABORT, 'archive failure'); END
         """)
         with pytest.raises(sqlite3.IntegrityError, match="archive failure"):
-            store.record_download(
+            store.attachments.record_download(
                 "key",
                 "course",
                 "new",
@@ -103,6 +103,6 @@ def test_archive_registration_failure_preserves_previous_download(tmp_path):
                 origin=("CS", "slides", []),
                 archive=("old", "archived", "id"),
             )
-        assert store.get_download("key")["local_path"] == "old"
-        assert store.local_attachments()[0]["filename"] is None
-        assert store.pending_archives("course") == []
+        assert store.attachments.get_download("key")["local_path"] == "old"
+        assert store.attachments.local_attachments()[0]["filename"] is None
+        assert store.attachments.pending_archives("course") == []

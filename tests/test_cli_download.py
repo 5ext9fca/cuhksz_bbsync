@@ -101,12 +101,16 @@ directory = "Other"
 
             failure.setattr("bbsync.files.execute.shutil.copy2", copy_error)
             assert download().failed == 1
-            assert store.search_downloads("slides") == [str(old)]
+            assert store.attachments.search_downloads("slides") == [str(old)]
         assert download().copied == 1
         assert download().skipped == 1
-    assert [row["state"] for row in store.download_queue()] == ["copied", "failed", "done"]
+    assert [row["state"] for row in store.attachments.download_queue()] == [
+        "copied",
+        "failed",
+        "done",
+    ]
     relocated = lectures / "slides1 (2).pdf"
-    assert store.search_downloads("slides") == [str(relocated)]
+    assert store.attachments.search_downloads("slides") == [str(relocated)]
     assert relocated.read_bytes() == old.read_bytes()
     assert conflict.read_bytes() == b"user"
     relocated.unlink()
@@ -240,7 +244,7 @@ def test_archive_follows_rule_changes(archive_course):
     assert (root / "archive/Lectures/slides1.pdf").read_bytes() == b"x"
     assert sync().archived == 1
     assert (root / "archive/Slides/slides1.pdf").read_bytes() == old.read_bytes()
-    assert store.search_downloads("slides") == [str(old)]
+    assert store.attachments.search_downloads("slides") == [str(old)]
     assert sync().archived == 0
 
 
@@ -275,9 +279,9 @@ def test_archive_recovers_once(archive_course, monkeypatch, interruption):
         if interruption == "before_move":
             m.setattr("bbsync.files.execute.finish_archive", fail)
         else:
-            m.setattr(store, "finish_archive", fail)
+            m.setattr(store.attachments, "finish_archive", fail)
         assert sync("Lectures").failed == 1
-    assert store.search_downloads("slides") == [str(root / "Lectures/slides1.pdf")]
+    assert store.attachments.search_downloads("slides") == [str(root / "Lectures/slides1.pdf")]
     assert sync("Lectures").archived == 1
     assert sync("Lectures").archived == 0
     assert not (root / "Content/slides1.pdf").exists()
@@ -319,7 +323,7 @@ def test_failed_local_copy_keeps_original_mapping(archive_course, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr("bbsync.files.execute.shutil.copy2", fail)
         assert sync("Lectures").failed == 1
-    assert store.search_downloads("slides") == [str(root / "Content/slides1.pdf")]
+    assert store.attachments.search_downloads("slides") == [str(root / "Content/slides1.pdf")]
     assert not (root / "archive").exists()
     assert sync("Lectures").archived == 1
 
@@ -373,4 +377,4 @@ def test_pending_archive_recovers_under_original_root_after_config_change(
     result = run_download(client, store, _course("MAT3007"), paths.root, now=NOW, paths=paths)
     assert (result.archived, result.copied, result.failed) == (1, 1, 0)
     assert (root / "archive/Content/slides1.pdf").read_bytes() == b"x"
-    assert store.search_downloads("slides") == [str(new_root / "Content/slides1.pdf")]
+    assert store.attachments.search_downloads("slides") == [str(new_root / "Content/slides1.pdf")]

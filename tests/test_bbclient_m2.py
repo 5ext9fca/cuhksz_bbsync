@@ -91,17 +91,17 @@ def test_scan_keeps_undated_submission_in_pending(grading):
         result = scan(BbClient(transport), store, uid, now=due, include_contents=False)
         assert result.failures == []
         assert result.new_events == 0  # Cold start remains silent.
-        assert set(store.known_entities(cid, "column")) == {
+        assert set(store.scans.known_entities(cid, "column")) == {
             f"col:{cid}:_lab",
             f"col:{cid}:_dated",
         }
-        pending = store.submitted_ungraded()
+        pending = store.tasks.submitted_ungraded()
         assert [task["name"] for task in pending] == ["Undated lab"]
         assert pending[0]["due_utc"] is None
         assert pending[0]["waited_days"] is None
         assert pending[0]["content_id"] == "_content"
         assert "Undated lab" in format_pending(pending)
-        assert [task["name"] for task in store.actionable_tasks()] == ["Dated manual column"]
+        assert [task["name"] for task in store.tasks.actionable_tasks()] == ["Dated manual column"]
     finally:
         store.close()
 

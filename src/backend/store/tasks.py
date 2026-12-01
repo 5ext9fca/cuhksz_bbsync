@@ -26,6 +26,9 @@ class PendingTask(TaskItem):
 
 
 class TaskStore:
+    def __init__(self, connection):
+        self._conn = connection
+
     def task_exists(self, key):
         return (
             self._conn.execute(

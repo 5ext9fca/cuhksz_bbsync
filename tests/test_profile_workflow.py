@@ -86,8 +86,8 @@ def test_profile_workflow(tmp_path, monkeypatch, capsys):
     assert latest["run_id"] == incremental.run_id
     assert {row["course_id"] for row in latest["downloads"]} == {"a", "b"}
     with closing(Store(paths.db_path)) as store:
-        store.begin_online("pull", now_utc())
-        store.enqueue_download("CS", "unfinished.pdf")
+        store.reports.begin_online("pull", now_utc())
+        store.attachments.enqueue_download("CS", "unfinished.pdf")
     assert board.latest_run()["state"] == "interrupted"
     assert any(row["state"] == "interrupted" for row in board.downloads_payload()["items"])
     assert legacy.read_bytes() == b"existing profile"

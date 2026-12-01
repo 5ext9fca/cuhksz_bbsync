@@ -92,11 +92,11 @@ def test_scan_failure_is_finalized_and_reraised(store, failure):
     assert row["status"] == "failed"
     assert row["started_at"] == STARTED
     assert row["finished_at"] is not None
-    assert store.last_scan_time() is None
+    assert store.scans.last_scan_time() is None
 
 
 def test_scan_completion_clock_does_not_retime_events_or_snapshots(store):
-    store.establish_baseline("fictional_course", "columns", PREVIOUS)
+    store.scans.establish_baseline("fictional_course", "columns", PREVIOUS)
     client = FixtureClient(columns=[Column("fictional_column", "示例作业", FINISHED)])
 
     result = scanner.scan(
@@ -114,7 +114,7 @@ def test_scan_completion_clock_does_not_retime_events_or_snapshots(store):
         "ok",
     )
     assert result.new_events == 1
-    assert store.claim_pending_events(FINISHED)[0]["created_at"] == STARTED
+    assert store.notifications.claim_pending_events(FINISHED)[0]["created_at"] == STARTED
     assert store._conn.execute("SELECT created_at FROM seen_entity").fetchone()[0] == STARTED
     assert (
         store._conn.execute(
@@ -122,14 +122,14 @@ def test_scan_completion_clock_does_not_retime_events_or_snapshots(store):
         ).fetchone()["established_at"]
         == STARTED
     )
-    assert store.last_scan_time() == FINISHED
+    assert store.scans.last_scan_time() == FINISHED
 
 
 def test_default_clock_is_read_after_scan_work(store, monkeypatch):
     clock_calls = []
 
     def completion_time():
-        assert store.baseline_established("fictional_course", "columns")
+        assert store.scans.baseline_established("fictional_course", "columns")
         clock_calls.append(True)
         return FINISHED
 
@@ -160,8 +160,8 @@ def test_failure_records_its_completion_time(store):
 
 @pytest.mark.parametrize("courses", [[], [course()]])
 def test_scan_without_changes_still_refreshes_completion_time(store, courses):
-    previous_id = store.start_scan(PREVIOUS)
-    store.finish_scan(previous_id, "ok", PREVIOUS)
+    previous_id = store.scans.start_scan(PREVIOUS)
+    store.scans.finish_scan(previous_id, "ok", PREVIOUS)
 
     result = scanner.scan(
         FixtureClient(courses=courses),
@@ -174,7 +174,7 @@ def test_scan_without_changes_still_refreshes_completion_time(store, courses):
     assert result.new_events == 0
     assert result.courses_scanned == len(courses)
     assert latest_run(store)["status"] == "ok"
-    assert store.last_scan_time() == FINISHED
+    assert store.scans.last_scan_time() == FINISHED
 
 
 def test_partial_scan_keeps_successful_dimensions_and_refreshes_time(store):
@@ -188,32 +188,32 @@ def test_partial_scan_keeps_successful_dimensions_and_refreshes_time(store):
 
     assert result.failures == ["DEMO101/columns: RuntimeError"]
     assert latest_run(store)["status"] == "partial"
-    assert not store.baseline_established("fictional_course", "columns")
-    assert store.baseline_established("fictional_course", "announcements")
-    assert store.last_scan_time() == FINISHED
+    assert not store.scans.baseline_established("fictional_course", "columns")
+    assert store.scans.baseline_established("fictional_course", "announcements")
+    assert store.scans.last_scan_time() == FINISHED
 
 
 @pytest.mark.parametrize("status", ["ok", "partial", "success"])
 def test_last_scan_ignores_newer_failed_and_running_attempts(store, status):
-    completed_id = store.start_scan(PREVIOUS)
-    store.finish_scan(completed_id, status, PREVIOUS)
-    failed_id = store.start_scan(STARTED)
-    store.finish_scan(failed_id, "failed", FINISHED)
-    store.start_scan(FINISHED)
+    completed_id = store.scans.start_scan(PREVIOUS)
+    store.scans.finish_scan(completed_id, status, PREVIOUS)
+    failed_id = store.scans.start_scan(STARTED)
+    store.scans.finish_scan(failed_id, "failed", FINISHED)
+    store.scans.start_scan(FINISHED)
 
-    assert store.last_scan_time() == PREVIOUS
+    assert store.scans.last_scan_time() == PREVIOUS
 
 
 def test_last_scan_is_absent_when_only_failed_or_running_attempts_exist(store):
-    failed_id = store.start_scan(STARTED)
-    store.finish_scan(failed_id, "failed", FINISHED)
-    store.start_scan(FINISHED)
+    failed_id = store.scans.start_scan(STARTED)
+    store.scans.finish_scan(failed_id, "failed", FINISHED)
+    store.scans.start_scan(FINISHED)
 
-    assert store.last_scan_time() is None
+    assert store.scans.last_scan_time() is None
 
 
 def test_report_distinguishes_empty_success_and_stale_failure(store):
-    first = store.begin_online("scan", PREVIOUS)
+    first = store.reports.begin_online("scan", PREVIOUS)
     scanner.scan(
         FixtureClient(),
         store,
@@ -222,7 +222,7 @@ def test_report_distinguishes_empty_success_and_stale_failure(store):
         run_id=first["run_id"],
         finished_at_fn=lambda: PREVIOUS,
     )
-    report = store.begin_online("sync", STARTED)
+    report = store.reports.begin_online("sync", STARTED)
     scanner.scan(
         FixtureClient(failure="columns"),
         store,
@@ -231,8 +231,8 @@ def test_report_distinguishes_empty_success_and_stale_failure(store):
         run_id=report["run_id"],
         finished_at_fn=lambda: FINISHED,
     )
-    store.save_online(dict(report, state="partial", finished_at=FINISHED))
-    dimensions = {r["dimension"]: r for r in store.online_report()["dimensions"]}
+    store.reports.save_online(dict(report, state="partial", finished_at=FINISHED))
+    dimensions = {r["dimension"]: r for r in store.reports.online_report()["dimensions"]}
     assert dimensions["columns"]["updated"] == PREVIOUS
     assert dimensions["columns"]["error"]
     assert dimensions["announcements"]["updated"] == FINISHED
@@ -251,8 +251,8 @@ def test_first_baseline_failure_rolls_back_dimension(store):
         assert store._conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
     store._conn.execute("DROP TRIGGER reject_baseline")
     assert scanner.scan(client, store, UID, now=FINISHED).new_events == 0
-    assert store.known_entities("fictional_course", "column")
-    assert store.baseline_established("fictional_course", "columns")
+    assert store.scans.known_entities("fictional_course", "column")
+    assert store.scans.baseline_established("fictional_course", "columns")
 
 
 @pytest.mark.parametrize(("kind", "expected"), [("scan", 3), ("sync", 3)])
@@ -293,8 +293,10 @@ def test_configured_course_excluded_from_scan_is_mirrored(tmp_path, monkeypatch)
     from contextlib import closing
 
     with closing(Store(paths.db_path)) as store:
-        assert store.browse_roster()["items"] == []
-        assert [row["course_code"] for row in store.online_report()["downloads"]] == ["DEMO101"]
+        assert store.browse.browse_roster()["items"] == []
+        assert [row["course_code"] for row in store.reports.online_report()["downloads"]] == [
+            "DEMO101"
+        ]
 
 
 @pytest.mark.parametrize("interrupted", [False, True])

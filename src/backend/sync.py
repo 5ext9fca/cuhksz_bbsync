@@ -63,7 +63,7 @@ def _scan_report(
     parallel = hasattr(client, "clone")
     result = scan(
         client,
-        store.scans,
+        store,
         discovery.identity(),
         roster=discovery.roster,
         run_id=run_id,
@@ -73,9 +73,9 @@ def _scan_report(
         client_factory=client.clone if parallel else None,
     )
     discovery.trees = result.trees
-    result.archived = store.archive_overdue(now, archive_weeks) if archive_weeks else 0
-    result.sent = deliver_pending(store.notifications, notifier, now)
-    result.outstanding = len(store.outstanding_tasks())
+    result.archived = store.tasks.archive_overdue(now, archive_weeks) if archive_weeks else 0
+    result.sent = deliver_pending(store, notifier, now)
+    result.outstanding = len(store.tasks.outstanding_tasks())
     return result
 
 
@@ -85,7 +85,7 @@ def _record_course(store, course, result, outcome):
     outcome.courses[course.id] = result
     outcome.identities[course.id] = course.ref
     store.scans.register_courses([course])
-    store.record_mirror_status(
+    store.reports.record_mirror_status(
         outcome.run_id, course, result, course_summary(code, result), now_utc()
     )
 
@@ -139,11 +139,11 @@ def run_online(paths, kind, *, ref=None, dest=None):
         raise ValueError(f"Unknown online run kind: {kind}")
     paths.ensure_dirs()
     with lock(paths, "work"), closing(Store(paths.db_path)) as store:
-        store.interrupt_runs(now_utc())
-        report = store.begin_online(kind, now_utc())
+        store.reports.interrupt_runs(now_utc())
+        report = store.reports.begin_online(kind, now_utc())
         outcome = RunResult(run_id=report["run_id"])
         try:
-            store.interrupt_transfers()
+            store.attachments.interrupt_transfers()
             client = authenticated_client(paths, store, load_credentials())
             discovery = Discovery(client)
             cfg = load_config(paths.config_path)
@@ -184,7 +184,7 @@ def run_online(paths, kind, *, ref=None, dest=None):
         except Exception as exc:
             outcome.errors.append(redact(str(exc)))
         finally:
-            store.interrupt_transfers()
+            store.attachments.interrupt_transfers()
         report.update(state=outcome.state, message=render_run(outcome), finished_at=now_utc())
-        store.save_online(report)
+        store.reports.save_online(report)
         return outcome

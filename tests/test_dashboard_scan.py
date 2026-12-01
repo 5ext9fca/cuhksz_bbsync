@@ -284,8 +284,8 @@ def test_dashboard_status_reports_pre_scan_failure_without_refreshing_data(tmp_p
     db = tmp_path / "dashboard.db"
     store = Store(db)
     try:
-        scan_id = store.start_scan("2026-08-23T01:00:00.000Z")
-        store.finish_scan(scan_id, "ok", "2026-08-23T01:00:00.000Z")
+        scan_id = store.scans.start_scan("2026-08-23T01:00:00.000Z")
+        store.scans.finish_scan(scan_id, "ok", "2026-08-23T01:00:00.000Z")
     finally:
         store.close()
     state = DashboardState(store_factory=lambda: Store(db), now_fn=clock.now, scan_job=job)

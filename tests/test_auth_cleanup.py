@@ -129,8 +129,8 @@ def test_command_closes_store(tmp_path, monkeypatch, command, failure):
     from types import SimpleNamespace
 
     store = Mock()
-    store.actionable_tasks.return_value = []
-    store.search_downloads.side_effect = RuntimeError("query")
+    store.tasks.actionable_tasks.return_value = []
+    store.attachments.search_downloads.side_effect = RuntimeError("query")
     client = Mock()
     client.list_courses.return_value = [SimpleNamespace(course_id="CS", is_active=True)]
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))

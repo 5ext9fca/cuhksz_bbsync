@@ -10,9 +10,9 @@ from .store import parse_utc
 
 def build_session_summary(store, now: str, *, top_n: int = 5, stale_hours: int = 12) -> str:
     return format_session_summary(
-        store.outstanding_tasks(),
-        store.last_scan_time(),
-        len(store.grading_backlog(now)),
+        store.tasks.outstanding_tasks(),
+        store.scans.last_scan_time(),
+        len(store.tasks.grading_backlog(now)),
         now,
         top_n=top_n,
         stale_hours=stale_hours,

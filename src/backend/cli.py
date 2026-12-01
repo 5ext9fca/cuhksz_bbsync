@@ -88,10 +88,10 @@ def format_tasks(tasks: list[dict], now: str) -> str:
 
 
 def run_mark_done(store, key: str, done: bool, now: str) -> str:
-    t = next((task for task in store.actionable_tasks() if task["entity_key"] == key), None)
+    t = next((task for task in store.tasks.actionable_tasks() if task["entity_key"] == key), None)
     if t is None:
         raise ValueError(f"找不到可操作任务 {key}，请运行 bbsync tasks 查看")
-    store.mark_manual_done(t["entity_key"], done, now)
+    store.tasks.mark_manual_done(t["entity_key"], done, now)
     state = "已完成 ✓" if done else "未完成 ○"
     return f"已将 [{key}] {t['name']}（{t['course_id']}）标记为{state}"
 
@@ -137,7 +137,7 @@ def reset_local_auth(paths: AppPaths) -> None:
     try:
         # 先使旧账号的 cookie 失效；无法清除时保留熔断状态。
         invalidate_session(paths.session_path)
-        store.reset_auth_failures()
+        store.auth.reset_auth_failures()
     finally:
         store.close()
 
@@ -211,7 +211,7 @@ def cmd_config(_args) -> int:
 
 def cmd_find(args) -> int:
     with _local_store(AppPaths()) as store:
-        hits = store.search_downloads(args.kw)
+        hits = store.attachments.search_downloads(args.kw)
     if not hits:
         print(f"未找到匹配 '{args.kw}' 的已下载文件（先用 bbsync files pull <课程> 下载课件）")
     else:
@@ -280,13 +280,13 @@ def cmd_dashboard(args) -> int:
 
 def cmd_tasks(_args) -> int:
     with _local_store(AppPaths()) as store:
-        print(format_tasks(store.actionable_tasks(), now_utc()))
+        print(format_tasks(store.tasks.actionable_tasks(), now_utc()))
     return 0
 
 
 def cmd_pending(_args) -> int:
     with _local_store(AppPaths()) as store:
-        print(format_pending(store.submitted_ungraded()))
+        print(format_pending(store.tasks.submitted_ungraded()))
     return 0
 
 

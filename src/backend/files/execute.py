@@ -111,7 +111,7 @@ def execute(store, transfer, now, download=None):
         target = t.target or available_target(
             t.directory, t.filename, store, t.key, t.previous, staged
         )
-        owner = store.path_owner(str(target))
+        owner = store.attachments.path_owner(str(target))
         if target == t.previous and owner == t.key and not target.is_symlink():
             if _identity(target) != t.previous_identity:
                 raise ValueError(f"目标文件已变化 {target}")
@@ -124,7 +124,7 @@ def execute(store, transfer, now, download=None):
             except FileExistsError:
                 if target.is_symlink() or not target.is_file() or digest(target) != digest(staged):
                     raise ValueError(f"目标内容已变化 {target}")
-    store.record_download(
+    store.attachments.record_download(
         t.key,
         t.course_id,
         str(target),

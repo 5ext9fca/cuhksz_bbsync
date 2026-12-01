@@ -39,8 +39,8 @@ class DashboardState:
         store = self._sf()
         try:
             if view == "courses":
-                return store.browse_roster()
-            items = store.browse_items(
+                return store.browse.browse_roster()
+            items = store.browse.browse_items(
                 view, *(query.get(k, [""])[0] for k in ("course", "parent", "month"))
             )
             return {"items": [asdict(item) for item in items]}
@@ -69,18 +69,18 @@ class DashboardState:
 
         store = self._sf()
         try:
-            tasks = store.actionable_tasks()
-            last = store.last_scan_time()
+            tasks = store.tasks.actionable_tasks()
+            last = store.scans.last_scan_time()
             now = self._now()
             return {
                 "tasks": tasks,
-                "pending": store.submitted_ungraded(),  # 已提交待批改
-                "hidden": store.hidden_tasks(),  # 已删除(回收站)
+                "pending": store.tasks.submitted_ungraded(),  # 已提交待批改
+                "hidden": store.tasks.hidden_tasks(),  # 已删除(回收站)
                 "last_scan": last,
                 "summary": format_session_summary(
                     [task for task in tasks if not task["done"]],
                     last,
-                    len(store.grading_backlog(now)),
+                    len(store.tasks.grading_backlog(now)),
                     now,
                 ),
             }
@@ -90,9 +90,9 @@ class DashboardState:
     def set_done(self, entity_key: str, done: bool) -> dict:
         store = self._sf()
         try:
-            if not store.task_exists(entity_key):
+            if not store.tasks.task_exists(entity_key):
                 raise KeyError(entity_key)
-            store.mark_manual_done(entity_key, done, self._now())
+            store.tasks.mark_manual_done(entity_key, done, self._now())
             return {"ok": True}
         finally:
             store.close()
@@ -100,9 +100,9 @@ class DashboardState:
     def set_hidden(self, entity_key: str, hidden: bool) -> dict:
         store = self._sf()
         try:
-            if not store.task_exists(entity_key):
+            if not store.tasks.task_exists(entity_key):
                 raise KeyError(entity_key)
-            store.set_hidden(entity_key, hidden, self._now())
+            store.tasks.set_hidden(entity_key, hidden, self._now())
             return {"ok": True}
         finally:
             store.close()

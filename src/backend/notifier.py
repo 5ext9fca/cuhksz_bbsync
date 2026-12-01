@@ -21,13 +21,13 @@ class MacNotifier:
 
 def deliver_pending(store, notifier: Notifier, now: str) -> int:
     sent = 0
-    for ev in store.claim_pending_events(now):
+    for ev in store.notifications.claim_pending_events(now):
         try:
             notifier.send(ev["title"], ev["detail"] or "")
-            store.mark_notified(ev["id"], now)
+            store.notifications.mark_notified(ev["id"], now)
             sent += 1
         except Exception:  # noqa: BLE001  失败→退避重投，不丢
-            store.mark_failed(ev["id"], now, backoff_s=300)
+            store.notifications.mark_failed(ev["id"], now, backoff_s=300)
     return sent
 
 

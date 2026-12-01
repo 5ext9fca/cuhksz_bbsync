@@ -16,7 +16,7 @@ NOW = "2026-06-28T00:00:00.000Z"
 
 def _seed_db(db):
     s = Store(db)
-    s.establish_baseline("_c", "columns", NOW)
+    s.scans.establish_baseline("_c", "columns", NOW)
     for ch in diff_columns(
         {},
         [Column("_h1", "HW1", "2026-07-10T15:59:00.000Z")],
@@ -24,7 +24,7 @@ def _seed_db(db):
         cid="_c",
         suppress=False,
     ):
-        s.apply_change(ch, NOW, "_c", 1)
+        s.scans.apply_change(ch, NOW, "_c", 1)
     s.close()
 
 

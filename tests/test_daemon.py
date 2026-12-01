@@ -157,8 +157,8 @@ def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
     from bbsync.store import Store
 
     with closing(Store(paths.db_path)) as store:
-        report = store.online_report()
+        report = store.reports.online_report()
         assert (report["kind"], report["state"]) == ("daemon", "partial")
         (folder / "GOOD.toml").write_text("root = false")
         assert cli.sync.run_online(paths, "sync").state == "failed"
-        assert store.online_report()["state"] == "failed"
+        assert store.reports.online_report()["state"] == "failed"

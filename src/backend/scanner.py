@@ -87,12 +87,12 @@ def scan(
     finished_at_fn: Callable[[], str] | None = None,
 ) -> ScanResult:
     completion_time = finished_at_fn or now_utc
-    scan_id = store.start_scan(now, run_id)
+    scan_id = store.scans.start_scan(now, run_id)
     res = ScanResult()
 
     try:
         courses = [c for c in (roster() if roster else client.list_courses(uid)) if c.is_active]
-        store.register_courses(courses)
+        store.scans.register_courses(courses)
         if current_terms is not None:
             courses = [c for c in courses if c.term_id in current_terms]
         if course_filter is not None:
@@ -111,7 +111,7 @@ def scan(
             bundles = [_fetch(c) for c in courses]
 
         # ---- 阶段二：串行 diff + 写库(保证不变量) ----
-        store.save_roster(courses, scan_id)
+        store.scans.save_roster(courses, scan_id)
         for b in bundles:
             for dimension, data in (
                 ("columns", b.columns),
@@ -119,7 +119,7 @@ def scan(
                 ("contents", b.contents),
             ):
                 if isinstance(data, _Failed):
-                    store.record_issue(scan_id, b.course.id, dimension, data.message)
+                    store.scans.record_issue(scan_id, b.course.id, dimension, data.message)
                     result = DimensionResult(b.course.ref, dimension, "failed", data.message)
                 elif data is not None:
                     if dimension == "contents":
@@ -130,9 +130,9 @@ def scan(
                     result = DimensionResult(b.course.ref, dimension, "disabled")
                 res.dimensions.append(result)
 
-        store.finish_scan(scan_id, "partial" if res.failures else "ok", completion_time())
+        store.scans.finish_scan(scan_id, "partial" if res.failures else "ok", completion_time())
     except BaseException:
-        store.finish_scan(scan_id, "failed", completion_time())
+        store.scans.finish_scan(scan_id, "failed", completion_time())
         raise
     return res
 
@@ -140,8 +140,8 @@ def scan(
 def _apply(store, course, dimension, data, scan_id, now):
     cid = course.id
     kind = {"columns": "column", "announcements": "announcement", "contents": "content"}[dimension]
-    known = store.known_entities(cid, kind)
-    options = dict(cid=cid, suppress=not store.baseline_established(cid, dimension))
+    known = store.scans.known_entities(cid, kind)
+    options = dict(cid=cid, suppress=not store.scans.baseline_established(cid, dimension))
     if dimension == "columns":
         columns, statuses = data
         changes = diff_columns(known, columns, statuses, course_code=course.course_id, **options)
@@ -149,4 +149,4 @@ def _apply(store, course, dimension, data, scan_id, now):
         changes = diff_announcements(known, data, **options)
     else:
         changes = diff_contents(known, [content for _, content in data], **options)
-    return store.apply_dimension(changes, now, cid, dimension, scan_id)
+    return store.scans.apply_dimension(changes, now, cid, dimension, scan_id)

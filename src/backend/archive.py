@@ -32,8 +32,8 @@ def _vacant(path, store, reserved=()):
         if p not in reserved
         and not p.exists()
         and not p.is_symlink()
-        and not store.path_owner(str(p))
-        and not store.is_pending_archive_path(str(p))
+        and not store.attachments.path_owner(str(p))
+        and not store.attachments.is_pending_archive_path(str(p))
     )
 
 
@@ -55,7 +55,11 @@ def rule_relocated(existing, root, previous, directory, bb_folder, rule, explici
 
 def prepare_archive(root, previous, key, store, reserved=()):
     source = root / previous
-    if not _inside(root, source) or not source.is_file() or store.path_owner(str(source)) != key:
+    if (
+        not _inside(root, source)
+        or not source.is_file()
+        or store.attachments.path_owner(str(source)) != key
+    ):
         return None
     identity = _identity(source)
     checksum = digest(source)
@@ -79,10 +83,10 @@ def finish_archive(store, key, root, current, source, destination, identity):
     if not source.exists():
         if destination.is_symlink() or not destination.is_file() or digest(destination) != checksum:
             raise ValueError(f"找不到待归档文件：{source}")
-        store.finish_archive(key)
+        store.attachments.finish_archive(key)
         return
     if (
-        store.path_owner(str(source))
+        store.attachments.path_owner(str(source))
         or _identity(source) != expected
         or digest(source) != checksum
         or source.samefile(current)
@@ -94,14 +98,18 @@ def finish_archive(store, key, root, current, source, destination, identity):
         if (
             not destination.is_symlink()
             and destination.is_file()
-            and not store.path_owner(str(destination))
+            and not store.attachments.path_owner(str(destination))
             and not destination.samefile(current)
             and digest(destination) == checksum
         ):
             break  # The journaled destination was published before an interruption.
-        if destination.is_symlink() or destination.exists() or store.path_owner(str(destination)):
+        if (
+            destination.is_symlink()
+            or destination.exists()
+            or store.attachments.path_owner(str(destination))
+        ):
             destination = _vacant(root / "archive" / source.relative_to(root), store)
-            store.set_archive_destination(key, str(destination))
+            store.attachments.set_archive_destination(key, str(destination))
         try:
             os.link(source, destination)
         except FileExistsError:
@@ -123,7 +131,7 @@ def finish_archive(store, key, root, current, source, destination, identity):
     if not _inside(root, source) or _identity(source) != expected:
         raise ValueError(f"归档时旧文件已变化：{source}")
     source.unlink()
-    store.finish_archive(key)
+    store.attachments.finish_archive(key)
 
 
 def resume_archive(store, entry):

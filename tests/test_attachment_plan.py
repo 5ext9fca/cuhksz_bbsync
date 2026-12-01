@@ -28,12 +28,12 @@ def test_retry_after_publication_preserves_unrelated_file(tmp_path, monkeypatch)
         raise OSError("registration interrupted")
 
     with monkeypatch.context() as patch:
-        patch.setattr(store, "record_download", interrupt)
+        patch.setattr(store.attachments, "record_download", interrupt)
         with pytest.raises(OSError):
             execute(store, transfer, "now", download)
     execute(store, transfer, "now", download)
     reused = tmp_path / "slides (2).pdf"
-    assert store.search_downloads("slides") == [str(reused)]
+    assert store.attachments.search_downloads("slides") == [str(reused)]
     assert reused.read_bytes() == b"remote"
     assert existing.read_bytes() == b"personal"
     assert len(list(tmp_path.glob("*.pdf"))) == 2

@@ -5,8 +5,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .attachments import AttachmentStore
+from .auth import AuthStore
 from .browse import BrowseQueries
-from .common import _add_seconds, parse_utc
 from .reports import RunReports
 from .scans import NotificationStore, ScanStore
 from .tasks import TaskStore
@@ -15,26 +15,22 @@ SCHEMA_VERSION = 8
 _SCHEMA = Path(__file__).parent / "schema.sql"
 
 
-class Store(BrowseQueries, TaskStore, RunReports, AttachmentStore):
+class Store:
     def __init__(self, path: str | Path = ":memory:"):
         # isolation_level=None → 自动提交模式，便于显式 BEGIN IMMEDIATE 控制原子性
         self._conn = sqlite3.connect(str(path), isolation_level=None)
         self._conn.row_factory = sqlite3.Row
+        self.tasks = TaskStore(self._conn)
+        self.browse = BrowseQueries(self._conn)
+        self.reports = RunReports(self._conn, self._transaction)
+        self.attachments = AttachmentStore(self._conn, self._transaction)
+        self.auth = AuthStore(self._conn, self._transaction)
         self.scans = ScanStore(self._conn, self._transaction)
         self.notifications = NotificationStore(self._conn)
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._init_schema()
-
-    def __getattr__(self, name):
-        # Existing Python clients can still access the original repository methods.
-        if name.startswith("_") or "scans" not in self.__dict__:
-            raise AttributeError(name)
-        for repository in (self.scans, self.notifications):
-            if hasattr(type(repository), name):
-                return getattr(repository, name)
-        raise AttributeError(name)
 
     @classmethod
     def preview(cls, path):
@@ -82,36 +78,6 @@ class Store(BrowseQueries, TaskStore, RunReports, AttachmentStore):
 
     def close(self) -> None:
         self._conn.close()
-
-    def _auth_row(self) -> sqlite3.Row:
-        row = self._conn.execute("SELECT * FROM auth_state WHERE id=1").fetchone()
-        if row is None:
-            self._conn.execute("INSERT OR IGNORE INTO auth_state(id, fail_count) VALUES(1, 0)")
-            row = self._conn.execute("SELECT * FROM auth_state WHERE id=1").fetchone()
-        return row
-
-    def auth_circuit_open(self, now: str) -> bool:
-        row = self._auth_row()
-        until = row["circuit_open_until"]
-        return until is not None and parse_utc(now) < parse_utc(until)
-
-    def record_auth_failure(self, now: str, threshold: int = 3, open_seconds: int = 3600) -> bool:
-        """记一次凭据失败；达阈值则开启熔断。返回是否已熔断。"""
-        with self._transaction():
-            self._auth_row()
-            self._conn.execute("UPDATE auth_state SET fail_count = fail_count + 1 WHERE id=1")
-            row = self._auth_row()
-            if row["fail_count"] >= threshold:
-                self._conn.execute(
-                    "UPDATE auth_state SET circuit_open_until=? WHERE id=1",
-                    (_add_seconds(now, open_seconds),),
-                )
-                return True
-            return False
-
-    def reset_auth_failures(self) -> None:
-        self._auth_row()
-        self._conn.execute("UPDATE auth_state SET fail_count=0, circuit_open_until=NULL WHERE id=1")
 
     @contextmanager
     def _transaction(self):

@@ -37,11 +37,11 @@ def setup_home(tmp_path, monkeypatch):
 
 def task_snapshot(store):
     return {
-        "tasks": store.actionable_tasks(),
-        "pending": store.submitted_ungraded(),
-        "hidden": store.hidden_tasks(),
-        "baseline": store.baseline_established("_course", "columns"),
-        "last_scan": store.last_scan_time(),
+        "tasks": store.tasks.actionable_tasks(),
+        "pending": store.tasks.submitted_ungraded(),
+        "hidden": store.tasks.hidden_tasks(),
+        "baseline": store.scans.baseline_established("_course", "columns"),
+        "last_scan": store.scans.last_scan_time(),
     }
 
 
@@ -49,8 +49,8 @@ def seed_locked_home(paths):
     paths.ensure_dirs()
     store = Store(paths.db_path)
     try:
-        scan_id = store.start_scan(NOW)
-        store.establish_baseline("_course", "columns", NOW)
+        scan_id = store.scans.start_scan(NOW)
+        store.scans.establish_baseline("_course", "columns", NOW)
         for change in diff_columns(
             {},
             [
@@ -66,13 +66,13 @@ def seed_locked_home(paths):
             cid="_course",
             suppress=False,
         ):
-            store.apply_change(change, NOW, "_course", scan_id)
-        store.mark_manual_done("col:_course:_done", True, NOW)
-        store.set_hidden("col:_course:_hidden", True, NOW)
-        store.finish_scan(scan_id, "success", NOW)
+            store.scans.apply_change(change, NOW, "_course", scan_id)
+        store.tasks.mark_manual_done("col:_course:_done", True, NOW)
+        store.tasks.set_hidden("col:_course:_hidden", True, NOW)
+        store.scans.finish_scan(scan_id, "success", NOW)
         for _ in range(3):
-            store.record_auth_failure(NOW)
-        assert store.auth_circuit_open(NOW)
+            store.auth.record_auth_failure(NOW)
+        assert store.auth.auth_circuit_open(NOW)
         snapshot = task_snapshot(store)
     finally:
         store.close()
@@ -96,7 +96,7 @@ def test_setup_replaces_credentials_and_recovers_auth_without_changing_tasks(set
     save.assert_called_once_with("test-student@example.invalid", "test-password")
     store = Store(paths.db_path)
     try:
-        assert store.auth_circuit_open(NOW) is False
+        assert store.auth.auth_circuit_open(NOW) is False
         assert task_snapshot(store) == before
     finally:
         store.close()
@@ -117,8 +117,8 @@ def test_first_setup_succeeds_without_existing_database_or_session(setup_home, c
     if paths.db_path.exists():
         store = Store(paths.db_path)
         try:
-            assert store.auth_circuit_open(NOW) is False
-            assert store.actionable_tasks() == []
+            assert store.auth.auth_circuit_open(NOW) is False
+            assert store.tasks.actionable_tasks() == []
         finally:
             store.close()
     assert "已存入" in capsys.readouterr().out
@@ -213,7 +213,7 @@ def test_incorrect_replacement_credentials_restart_failure_count_and_trip_at_thr
                     verify=lambda _: True,
                 )
             assert read_auth_state(paths) == (expected_count, None)
-            assert store.auth_circuit_open(NOW) is False
+            assert store.auth.auth_circuit_open(NOW) is False
         for _ in range(2):
             with pytest.raises(AuthCircuitOpenError):
                 session.ensure_session(
@@ -224,7 +224,7 @@ def test_incorrect_replacement_credentials_restart_failure_count_and_trip_at_thr
                     now=NOW,
                     verify=lambda _: True,
                 )
-        assert store.auth_circuit_open(NOW) is True
+        assert store.auth.auth_circuit_open(NOW) is True
     finally:
         store.close()
 
@@ -250,7 +250,9 @@ def test_setup_closes_open_store_when_local_auth_recovery_fails(
         opened.append(store)
         if failure == "reset":
             monkeypatch.setattr(
-                store, "reset_auth_failures", Mock(side_effect=OSError("Test recovery failure"))
+                store.auth,
+                "reset_auth_failures",
+                Mock(side_effect=OSError("Test recovery failure")),
             )
         return store
 

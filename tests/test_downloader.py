@@ -29,11 +29,11 @@ class FakeClient:
 
 def test_need_download_logic():
     s = Store(":memory:")
-    assert s.need_download("att:1", "m1", 10) is True
-    s.record_download("att:1", "_c", "/p", "m1", 10, NOW)
-    assert s.need_download("att:1", "m1", 10) is False
-    assert s.need_download("att:1", "m2", 10) is True  # modified 变
-    assert s.need_download("att:1", "m1", 20) is True  # size 变
+    assert s.attachments.need_download("att:1", "m1", 10) is True
+    s.attachments.record_download("att:1", "_c", "/p", "m1", 10, NOW)
+    assert s.attachments.need_download("att:1", "m1", 10) is False
+    assert s.attachments.need_download("att:1", "m2", 10) is True  # modified 变
+    assert s.attachments.need_download("att:1", "m1", 20) is True  # size 变
 
 
 def test_mirror_incremental(tmp_path):
@@ -97,7 +97,7 @@ def test_online_and_offline_choose_same_paths(tmp_path, monkeypatch):
         assert mirror(client, store, COURSE, online, now=NOW, layout=layout).downloaded == 2
         expected = {
             r["att_key"]: Path(r["local_path"]).relative_to(online)
-            for r in store.local_attachments()
+            for r in store.attachments.local_attachments()
         }
     offline = tmp_path / "offline"
     paths.config_path.write_text(f"[download]\ndest='{offline}'")
@@ -107,5 +107,5 @@ def test_online_and_offline_choose_same_paths(tmp_path, monkeypatch):
         assert cli.main(["files", "preview"]) == cli.main(["files", "apply"]) == 0
         assert {
             r["att_key"]: Path(r["local_path"]).relative_to(offline)
-            for r in store.local_attachments()
+            for r in store.attachments.local_attachments()
         } == expected

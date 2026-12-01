@@ -60,15 +60,15 @@ def ensure_session(
 
 
 def refresh_session(transport, store, creds, session_path, now):
-    if store.auth_circuit_open(now):
+    if store.auth.auth_circuit_open(now):
         raise AuthCircuitOpenError("认证连续失败已熔断，请稍后重试或重新 bbsync setup")
     try:
         adfs_login(transport, creds)
     except CredentialError:
-        if store.record_auth_failure(now):
+        if store.auth.record_auth_failure(now):
             raise AuthCircuitOpenError(
                 "认证连续失败已熔断（疑似密码已变），请 bbsync setup 重新录入"
             ) from None
         raise
-    store.reset_auth_failures()
+    store.auth.reset_auth_failures()
     save_session(transport, session_path)

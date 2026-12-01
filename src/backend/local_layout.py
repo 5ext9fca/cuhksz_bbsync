@@ -20,9 +20,9 @@ from .store import Store, now_utc
 
 
 def local_courses(store, ref):
-    directory = store.course_directory()
+    directory = store.scans.course_directory()
     groups = defaultdict(list)
-    for row in store.local_attachments():
+    for row in store.attachments.local_attachments():
         cid = row["course_id"]
         groups[cid].append(row)
         if cid not in directory:
@@ -49,7 +49,7 @@ def placement(row, store, root, layout, reserved):
     if (
         source.resolve() != source.absolute()
         or not source.is_file()
-        or store.path_owner(str(source)) != key
+        or store.attachments.path_owner(str(source)) != key
     ):
         raise ValueError(f"本地源文件缺失或路径归属不明 {source}")
     if not row["filename"]:
@@ -127,7 +127,9 @@ def _layout(paths, store, args):
             continue
         outcome.courses[course.id] = result
         root = course_base(course, config.download.dest, layout).absolute()
-        pending = {entry["att_key"]: entry for entry in store.pending_archives(course.id)}
+        pending = {
+            entry["att_key"]: entry for entry in store.attachments.pending_archives(course.id)
+        }
         for entry in pending.values():
             reserved.update((Path(entry["source"]), Path(entry["destination"])))
         for row in rows:
@@ -154,7 +156,9 @@ def _layout(paths, store, args):
         try:
             if transfer.previous == transfer.target:
                 if execute:
-                    store.remember_layout(transfer.key, transfer.layout_root, transfer.rule)
+                    store.attachments.remember_layout(
+                        transfer.key, transfer.layout_root, transfer.rule
+                    )
                 result.skipped += 1
             elif execute:
                 result.record(execute_transfer(store, transfer, now_utc()))

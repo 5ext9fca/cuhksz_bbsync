@@ -4,6 +4,10 @@ import json
 
 
 class RunReports:
+    def __init__(self, connection, transaction):
+        self._conn = connection
+        self._transaction = transaction
+
     def record_mirror_status(self, run_id, course, result, message, now):
         success = now
         if result.failed:

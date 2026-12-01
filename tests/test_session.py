@@ -38,13 +38,13 @@ def test_load_session_missing(tmp_path):
 
 def test_circuit_breaker_trips_and_resets():
     s = Store(":memory:")
-    assert s.auth_circuit_open(NOW) is False
-    assert s.record_auth_failure(NOW) is False  # 1
-    assert s.record_auth_failure(NOW) is False  # 2
-    assert s.record_auth_failure(NOW) is True  # 3 → 熔断
-    assert s.auth_circuit_open(NOW) is True
-    s.reset_auth_failures()
-    assert s.auth_circuit_open(NOW) is False
+    assert s.auth.auth_circuit_open(NOW) is False
+    assert s.auth.record_auth_failure(NOW) is False  # 1
+    assert s.auth.record_auth_failure(NOW) is False  # 2
+    assert s.auth.record_auth_failure(NOW) is True  # 3 → 熔断
+    assert s.auth.auth_circuit_open(NOW) is True
+    s.auth.reset_auth_failures()
+    assert s.auth.auth_circuit_open(NOW) is False
 
 
 def test_ensure_session_reuses_valid_cache(tmp_path, monkeypatch):
@@ -94,8 +94,8 @@ def test_cache_verification_error_preserves_session_without_relogin(tmp_path, mo
     monkeypatch.setattr(sess, "adfs_login", login)
     store = Store(":memory:")
     try:
-        store.record_auth_failure(NOW)
-        store.record_auth_failure(NOW)
+        store.auth.record_auth_failure(NOW)
+        store.auth.record_auth_failure(NOW)
         with pytest.raises(type(error), match=str(error)):
             sess.ensure_session(
                 transport,
@@ -111,7 +111,7 @@ def test_cache_verification_error_preserves_session_without_relogin(tmp_path, mo
         assert (
             store._conn.execute("SELECT fail_count FROM auth_state WHERE id=1").fetchone()[0] == 2
         )
-        assert not store.auth_circuit_open(NOW)
+        assert not store.auth.auth_circuit_open(NOW)
     finally:
         store.close()
 
@@ -120,8 +120,8 @@ def test_login_transport_error_does_not_change_credential_failure_count(tmp_path
     monkeypatch.setattr(sess, "adfs_login", Mock(side_effect=TransportError("offline")))
     store = Store(":memory:")
     try:
-        store.record_auth_failure(NOW)
-        store.record_auth_failure(NOW)
+        store.auth.record_auth_failure(NOW)
+        store.auth.record_auth_failure(NOW)
         with pytest.raises(TransportError, match="offline"):
             sess.ensure_session(
                 FakeTransport(),
@@ -134,7 +134,7 @@ def test_login_transport_error_does_not_change_credential_failure_count(tmp_path
         assert (
             store._conn.execute("SELECT fail_count FROM auth_state WHERE id=1").fetchone()[0] == 2
         )
-        assert not store.auth_circuit_open(NOW)
+        assert not store.auth.auth_circuit_open(NOW)
     finally:
         store.close()
 
@@ -143,7 +143,7 @@ def test_ensure_session_circuit_open_raises(tmp_path, monkeypatch):
     monkeypatch.setattr(sess, "adfs_login", lambda t, c: None)
     s = Store(":memory:")
     for _ in range(3):
-        s.record_auth_failure(NOW)
+        s.auth.record_auth_failure(NOW)
     with pytest.raises(AuthCircuitOpenError):
         sess.ensure_session(
             FakeTransport(),
@@ -227,7 +227,7 @@ def test_concurrent_session_updates(tmp_path):
         with closing(Store(db)) as store:
             barrier.wait(timeout=5)
             sess.save_session(transport, cache)
-            return store.record_auth_failure(NOW, threshold=2)
+            return store.auth.record_auth_failure(NOW, threshold=2)
 
     with ThreadPoolExecutor(2) as pool:
         assert sorted(pool.map(update, ["one", "two"])) == [False, True]

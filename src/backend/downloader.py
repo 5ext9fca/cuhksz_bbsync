@@ -30,7 +30,7 @@ def mirror(
     layout_root = "" if explicit_dest else str(root.absolute())
     blocked = set()
     if not explicit_dest:
-        for entry in store.pending_archives(course.id):
+        for entry in store.attachments.pending_archives(course.id):
             try:
                 resume_archive(store, entry)
                 res.archived += 1
@@ -60,10 +60,10 @@ def mirror(
         pending = []
         for att in atts:
             att_key = f"att:{course.id}:{content.id}:{att.id}"
-            existing = store.get_download(att_key)
+            existing = store.attachments.get_download(att_key)
             previous = Path(existing["local_path"]) if existing else None
             try:
-                fresh = not store.need_download(att_key, content.modified, None)
+                fresh = not store.attachments.need_download(att_key, content.modified, None)
                 placement = plan(
                     AttachmentSource(att_key, att.file_name, folder),
                     RegisteredFile.from_row(previous, existing, fresh),
@@ -76,8 +76,8 @@ def mirror(
                         layout_root,
                         placement.rule,
                     ):
-                        store.remember_layout(att_key, layout_root, placement.rule)
-                    store.remember_origin(
+                        store.attachments.remember_layout(att_key, layout_root, placement.rule)
+                    store.attachments.remember_origin(
                         att_key, course.course_id or course.id, att.file_name, ancestors
                     )
                     res.skipped += 1
@@ -99,21 +99,23 @@ def mirror(
                     ),
                 )
                 copied = transfer.action == "copy"
-                item = store.enqueue_download(course.course_id or course.id, att.file_name)
+                item = store.attachments.enqueue_download(
+                    course.course_id or course.id, att.file_name
+                )
                 pending.append((item, att, transfer, copied))
             except Exception as exc:
                 res.failed += 1
                 res.errors.append(f"{att.file_name}: {exc}")
         for item, att, transfer, copied in pending:
             try:
-                store.start_transfer(item, copied)
+                store.attachments.start_transfer(item, copied)
                 last_update = float("-inf")
 
                 def progress(written, total, queue_item=item):
                     nonlocal last_update
                     tick = time.monotonic()
                     if tick - last_update >= 1:
-                        store.update_transfer(queue_item, written, total)
+                        store.attachments.update_transfer(queue_item, written, total)
                         last_update = tick
 
                 def download(staged):
@@ -123,10 +125,10 @@ def mirror(
 
                 completed = execute(store, transfer, now, download)
                 res.record(completed)
-                store.complete_transfer(item, completed.size, copied)
+                store.attachments.complete_transfer(item, completed.size, copied)
             except Exception as e:  # noqa: BLE001
-                store.fail_transfer(item, type(e).__name__)
+                store.attachments.fail_transfer(item, type(e).__name__)
                 res.failed += 1
                 res.errors.append(f"{att.file_name}: {type(e).__name__}")
-            store.trim_transfers()
+            store.attachments.trim_transfers()
     return res

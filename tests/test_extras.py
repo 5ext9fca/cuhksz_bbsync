@@ -27,11 +27,11 @@ def test_diff_marks_important_announcement():
         Announcement("_a1", "Midterm Exam Announcement", "2026-06-26T00:00:00Z", "期中考试安排")
     ]
     ch = diff_announcements(
-        s.known_entities("_c1", "announcement"), anns, cid="_c1", suppress=False
+        s.scans.known_entities("_c1", "announcement"), anns, cid="_c1", suppress=False
     )
     for c in ch:
-        s.apply_change(c, NOW, "_c1", 1)
-    ev = s.claim_pending_events(NOW)[0]
+        s.scans.apply_change(c, NOW, "_c1", 1)
+    ev = s.notifications.claim_pending_events(NOW)[0]
     assert "[重要]" in ev["title"]
 
 
@@ -86,11 +86,11 @@ def test_archive_uses_course_rules_or_blackboard_folder(tmp_path, rules, expecte
 # ---------- F2 本地检索 ----------
 def test_search_downloads():
     s = Store(":memory:")
-    s.record_download("att:1", "_c1", "/d/MAT3007/slides1.pdf", "m", 1, NOW)
-    s.record_download("att:2", "_c1", "/d/MAT3007/hw2.pdf", "m", 1, NOW)
-    assert s.search_downloads("slides") == ["/d/MAT3007/slides1.pdf"]
-    assert len(s.search_downloads("MAT3007")) == 2
-    assert s.search_downloads("zzz") == []
+    s.attachments.record_download("att:1", "_c1", "/d/MAT3007/slides1.pdf", "m", 1, NOW)
+    s.attachments.record_download("att:2", "_c1", "/d/MAT3007/hw2.pdf", "m", 1, NOW)
+    assert s.attachments.search_downloads("slides") == ["/d/MAT3007/slides1.pdf"]
+    assert len(s.attachments.search_downloads("MAT3007")) == 2
+    assert s.attachments.search_downloads("zzz") == []
 
 
 # ---------- F5 待批积压 ----------
@@ -106,11 +106,11 @@ def test_grading_backlog_and_summary():
         cid="_c",
         suppress=False,
     ):
-        s.apply_change(ch, NOW, "_c", 1)
-    backlog = s.grading_backlog(NOW, days=14)
+        s.scans.apply_change(ch, NOW, "_c", 1)
+    backlog = s.tasks.grading_backlog(NOW, days=14)
     assert len(backlog) == 1 and backlog[0]["name"] == "HW1"
-    sid = s.start_scan(NOW)
-    s.finish_scan(sid, "ok", NOW)
+    sid = s.scans.start_scan(NOW)
+    s.scans.finish_scan(sid, "ok", NOW)
     assert "未出分" in build_session_summary(s, NOW)
 
 
@@ -127,8 +127,8 @@ def test_submitted_ungraded_and_format():
         suppress=False,
         course_code="MAT3007:Optimization_L01",
     ):
-        s.apply_change(ch, NOW, "_c", 1)
-    p = s.submitted_ungraded()
+        s.scans.apply_change(ch, NOW, "_c", 1)
+    p = s.tasks.submitted_ungraded()
     assert len(p) == 1 and p[0]["name"] == "HW2"
     assert p[0]["course"] == "MAT3007:Optimization_L01"
     assert p[0]["waited_days"] is not None and p[0]["waited_days"] >= 0
@@ -156,8 +156,8 @@ def test_submitted_ungraded_excludes_scored_and_zero_point():
         "_h3": ColumnStatus("NeedsGrading", None),
     }
     for ch in diff_columns({}, cols, statuses, cid="_c", suppress=False):
-        s.apply_change(ch, NOW, "_c", 1)
-    assert [p["name"] for p in s.submitted_ungraded()] == ["真待批改"]
+        s.scans.apply_change(ch, NOW, "_c", 1)
+    assert [p["name"] for p in s.tasks.submitted_ungraded()] == ["真待批改"]
 
 
 def test_actionable_excludes_zero_point_placeholder():
@@ -172,8 +172,8 @@ def test_actionable_excludes_zero_point_placeholder():
     ]
     statuses = {"_t1": ColumnStatus("None", None), "_t2": ColumnStatus("None", None)}
     for ch in diff_columns({}, cols, statuses, cid="_c", suppress=False):
-        s.apply_change(ch, NOW, "_c", 1)
-    assert [t["name"] for t in s.actionable_tasks()] == ["Real HW"]
+        s.scans.apply_change(ch, NOW, "_c", 1)
+    assert [t["name"] for t in s.tasks.actionable_tasks()] == ["Real HW"]
 
 
 def test_tasks_expose_content_id_for_jump():
@@ -199,9 +199,9 @@ def test_tasks_expose_content_id_for_jump():
     ]
     statuses = {"_t1": ColumnStatus("None"), "_p1": ColumnStatus("NeedsGrading", None)}
     for ch in diff_columns({}, cols, statuses, cid="_c", suppress=False):
-        s.apply_change(ch, NOW, "_c", 1)
-    assert s.actionable_tasks()[0]["content_id"] == "_618329_1"
-    assert s.submitted_ungraded()[0]["content_id"] == "_638685_1"
+        s.scans.apply_change(ch, NOW, "_c", 1)
+    assert s.tasks.actionable_tasks()[0]["content_id"] == "_618329_1"
+    assert s.tasks.submitted_ungraded()[0]["content_id"] == "_638685_1"
 
 
 def test_grading_backlog_excludes_scored():
@@ -219,5 +219,5 @@ def test_grading_backlog_excludes_scored():
         "_h2": ColumnStatus("NeedsGrading", None),
     }
     for ch in diff_columns({}, cols, statuses, cid="_c", suppress=False):
-        s.apply_change(ch, NOW, "_c", 1)
-    assert [b["name"] for b in s.grading_backlog(NOW, days=14)] == ["无分"]
+        s.scans.apply_change(ch, NOW, "_c", 1)
+    assert [b["name"] for b in s.tasks.grading_backlog(NOW, days=14)] == ["无分"]

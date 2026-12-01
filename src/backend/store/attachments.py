@@ -9,6 +9,10 @@ _ACTIVE_SQL = "(" + ",".join("?" for _ in ACTIVE_TRANSFERS) + ")"
 
 
 class AttachmentStore:
+    def __init__(self, connection, transaction):
+        self._conn = connection
+        self._transaction = transaction
+
     def remember_origin(self, key, course_code, filename, ancestors):
         self._conn.execute(
             "INSERT OR REPLACE INTO attachment_origin VALUES (?, ?, ?, ?)",
