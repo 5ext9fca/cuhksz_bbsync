@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from ..models import ColumnStatus
 from .common import _add_seconds, parse_utc
 
 
@@ -21,10 +22,7 @@ class TaskStore:
             payload = json.loads(r["payload_json"])
             if payload.get("score_possible") == 0:
                 continue  # 0 分占位列(如 Course Schedule Dates)非真作业
-            auto_done = (r["grade_status"] in ("NeedsGrading", "Graded")) or (
-                r["grade_score"] is not None
-            )
-            if auto_done:
+            if ColumnStatus(r["grade_status"] or "None", r["grade_score"]).is_done:
                 continue  # 系统已知完成(出分/已交)，无需手动管理
             out.append(
                 {

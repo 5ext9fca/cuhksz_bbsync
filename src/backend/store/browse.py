@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from ..models import ColumnStatus
 from bs4 import BeautifulSoup
 
 
@@ -78,7 +79,7 @@ class BrowseQueries:
                 data["body"] = _announcement_text(data.get("body") or "")
             if view == "schedule":
                 data.update(due=r["due_utc"], done=bool(r["manual_done"] or
-                            r["grade_status"] in ("NeedsGrading", "Graded") or r["grade_score"] is not None))
+                            ColumnStatus(r["grade_status"] or "None", r["grade_score"]).is_done))
             items.append(dict(data, id=r["bb_id"], course=names[r["course_id"]]))
         key = {"contents": "position", "announcements": "created", "schedule": "due"}[view]
         items.sort(key=lambda i: i[key], reverse=view == "announcements")

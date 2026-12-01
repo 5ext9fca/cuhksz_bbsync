@@ -187,3 +187,24 @@ def test_browse_snapshots_across_partial_scans(tmp_path):
     scan(client, store, UID, now=NOW)
     assert not items("announcements")
     assert "ann:c:a" in store.known_entities("c", "announcement")
+
+
+def test_status_failure_discards_columns_and_disabled_contents_stays_unscanned(monkeypatch):
+    store = Store(":memory:")
+    client = FakeClient([_course("cid")], {"cid": [Column("id", "assignment", DUE1)]}, {}, {})
+
+    def unavailable(*args):
+        raise RuntimeError("status unavailable")
+
+    monkeypatch.setattr(client, "get_column_status", unavailable)
+    trees = {}
+    try:
+        result = scan(client, store, UID, now=NOW, include_contents=False, trees=trees)
+        assert result.failures == ["Ccid/columns: RuntimeError"]
+        assert store.known_entities("cid", "column") == {}
+        assert not store.baseline_established("cid", "columns")
+        assert store.baseline_established("cid", "announcements")
+        assert not store.baseline_established("cid", "contents")
+        assert trees == {}
+    finally:
+        store.close()

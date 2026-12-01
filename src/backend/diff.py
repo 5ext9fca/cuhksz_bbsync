@@ -81,8 +81,8 @@ def diff_columns(
                     _ev("deadline_changed", ek, f"作业改期: {col.name}",
                         detail, variant=col.due_utc)
                 )
-            prev_graded = (prev["grade_status"] == "Graded") or (prev["grade_score"] is not None)
-            now_graded = (grade_status == "Graded") or (grade_score is not None)
+            prev_graded = ColumnStatus(prev["grade_status"] or "None", prev["grade_score"]).is_graded
+            now_graded = st is not None and st.is_graded
             if now_graded and not prev_graded:
                 detail = f"分数 {grade_score}" if grade_score is not None else "已批改"
                 events.append(_ev("graded", ek, f"已出分: {col.name}", detail))

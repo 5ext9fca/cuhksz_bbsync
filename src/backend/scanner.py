@@ -26,39 +26,35 @@ class ScanResult:
 
 
 @dataclass
-class _Bundle:
-    """一门课抓取到的原始数据(供串行处理)。某维度 *_err 非空表示该维度抓取失败。"""
+class _Failed:
+    message: str
 
+
+@dataclass
+class _Bundle:
     course: Course
-    columns: list | None = None
-    statuses: dict | None = None
-    anns: list | None = None
-    contents: list | None = None
-    tree: list | None = None
-    col_err: str | None = None
-    ann_err: str | None = None
-    con_err: str | None = None
+    columns: tuple[list, dict] | _Failed
+    announcements: list | _Failed
+    contents: list | _Failed | None  # None means content scanning was disabled.
 
 
 def _fetch_course(client, course: Course, uid: str, include_contents: bool) -> _Bundle:
-    b = _Bundle(course=course)
     try:
         cols = client.list_columns(course.id)
-        b.columns = cols
-        b.statuses = {c.id: client.get_column_status(course.id, c.id, uid) for c in cols}
-    except Exception as e:  # noqa: BLE001
-        b.col_err = f"{course.course_id}/columns: {type(e).__name__}"
+        columns = cols, {c.id: client.get_column_status(course.id, c.id, uid) for c in cols}
+    except Exception as exc:
+        columns = _Failed(f"{course.course_id}/columns: {type(exc).__name__}")
     try:
-        b.anns = client.list_announcements(course.id)
-    except Exception as e:  # noqa: BLE001
-        b.ann_err = f"{course.course_id}/announcements: {type(e).__name__}"
+        announcements = client.list_announcements(course.id)
+    except Exception as exc:
+        announcements = _Failed(f"{course.course_id}/announcements: {type(exc).__name__}")
+    contents = None
     if include_contents:
         try:
-            b.tree = list(client.walk_contents(course.id))
-            b.contents = [c for _, c in b.tree]
-        except Exception as e:  # noqa: BLE001
-            b.con_err = f"{course.course_id}/contents: {type(e).__name__}"
-    return b
+            contents = list(client.walk_contents(course.id))
+        except Exception as exc:
+            contents = _Failed(f"{course.course_id}/contents: {type(exc).__name__}")
+    return _Bundle(course, columns, announcements, contents)
 
 
 def scan(
@@ -102,15 +98,15 @@ def scan(
         # ---- 阶段二：串行 diff + 写库(保证不变量) ----
         store.save_roster(courses)
         for b in bundles:
-            if trees is not None and b.tree is not None:
-                trees[b.course.id] = b.tree
-            for dim, error in (("columns", b.col_err), ("announcements", b.ann_err), ("contents", b.con_err)):
-                if error:
-                    store.record_issue(scan_id, b.course.id, dim, error)
-            res.new_events += _process_columns(store, b, scan_id, now, res.failures)
-            res.new_events += _process_announcements(store, b, scan_id, now, res.failures)
-            if include_contents:
-                res.new_events += _process_contents(store, b, scan_id, now, res.failures)
+            for dimension, data in (("columns", b.columns), ("announcements", b.announcements),
+                                    ("contents", b.contents)):
+                if isinstance(data, _Failed):
+                    store.record_issue(scan_id, b.course.id, dimension, data.message)
+                    res.failures.append(data.message)
+                elif data is not None:
+                    if dimension == "contents" and trees is not None:
+                        trees[b.course.id] = data
+                    res.new_events += _apply(store, b.course, dimension, data, scan_id, now)
 
         store.finish_scan(scan_id, "partial" if res.failures else "ok", completion_time())
     except BaseException:
@@ -119,39 +115,17 @@ def scan(
     return res
 
 
-def _process_columns(store, b: _Bundle, scan_id, now, failures) -> int:
-    if b.col_err is not None:
-        failures.append(b.col_err)
-        return 0
-    cid = b.course.id
-    suppress = not store.baseline_established(cid, "columns")
-    known = store.known_entities(cid, "column")
-    changes = diff_columns(
-        known, b.columns, b.statuses, cid=cid, scan_id=scan_id, suppress=suppress,
-        course_code=b.course.name or b.course.course_id,
-    )
-    return store.apply_dimension(changes, now, cid, "columns", scan_id)
-
-
-def _process_announcements(store, b: _Bundle, scan_id, now, failures) -> int:
-    if b.ann_err is not None:
-        failures.append(b.ann_err)
-        return 0
-    cid = b.course.id
-    suppress = not store.baseline_established(cid, "announcements")
-    known = store.known_entities(cid, "announcement")
-    changes = diff_announcements(known, b.anns, cid=cid, scan_id=scan_id, suppress=suppress)
-    return store.apply_dimension(changes, now, cid, "announcements", scan_id)
-
-
-def _process_contents(store, b: _Bundle, scan_id, now, failures) -> int:
-    if b.con_err is not None:
-        failures.append(b.con_err)
-        return 0
-    if b.contents is None:
-        return 0
-    cid = b.course.id
-    suppress = not store.baseline_established(cid, "contents")
-    known = store.known_entities(cid, "content")
-    changes = diff_contents(known, b.contents, cid=cid, scan_id=scan_id, suppress=suppress)
-    return store.apply_dimension(changes, now, cid, "contents", scan_id)
+def _apply(store, course, dimension, data, scan_id, now):
+    cid = course.id
+    kind = {"columns": "column", "announcements": "announcement", "contents": "content"}[dimension]
+    known = store.known_entities(cid, kind)
+    options = dict(cid=cid, scan_id=scan_id, suppress=not store.baseline_established(cid, dimension))
+    if dimension == "columns":
+        columns, statuses = data
+        changes = diff_columns(known, columns, statuses, course_code=course.name or course.course_id,
+                               **options)
+    elif dimension == "announcements":
+        changes = diff_announcements(known, data, **options)
+    else:
+        changes = diff_contents(known, [content for _, content in data], **options)
+    return store.apply_dimension(changes, now, cid, dimension, scan_id)
