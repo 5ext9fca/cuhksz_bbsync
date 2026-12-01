@@ -29,9 +29,23 @@ def clean_name(path, key):
     return path.with_name(match[1] + path.suffix) if match else None
 
 
+def archive_reservations(db):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_archive'").fetchone():
+        return set(), set()
+    keys, paths = set(), set()
+    for key, current, source, destination in db.execute(
+        "SELECT att_key,current_path,source,destination FROM pending_archive"
+    ):
+        keys.add(key)
+        paths.update(map(Path, (current, source, destination)))
+    return keys, paths
+
+
 def plan(db):
     rows = db.execute("SELECT att_key, local_path FROM download ORDER BY att_key").fetchall()
     reserved = {Path(path) for _, path in rows}
+    pending, archive_paths = archive_reservations(db)
+    reserved.update(archive_paths)
     changes = []
     skipped = []
 
@@ -50,6 +64,9 @@ def plan(db):
         original = clean_name(source, key)
         if original is None:
             continue
+        if key in pending or source in archive_paths:
+            skipped.append(f"{name}（待办归档）")
+            continue
         if source.is_symlink() or not source.is_file() or source.resolve() != source:
             skipped.append(name)
             continue
@@ -61,6 +78,9 @@ def plan(db):
 def apply_entry(db, entry):
     old, new = Path(entry["old"]), Path(entry["new"])
     checksum, key = entry["sha256"], entry["key"]
+    pending, paths = archive_reservations(db)
+    if key in pending or old in paths or new in paths:
+        raise ValueError(f"路径涉及待办归档：{old} → {new}")
     for path in (old, new):
         if path.resolve() != path or path.exists() and (not path.is_file() or digest(path) != checksum):
             raise ValueError(f"文件已变化：{path}")

@@ -6,24 +6,13 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from .files.result import MirrorResult
 from pathlib import Path
 
-from .files.execute import Transfer, execute
+from .files.execute import prepare_transfer, execute
 from .files.plan import AttachmentSource, RegisteredFile, plan
-from .archive import finish_archive, prepare_archive
+from .archive import resume_archive
 from .placement import blackboard_folder, course_base
-
-
-@dataclass
-class MirrorResult:
-    archived: int = 0
-    copied: int = 0
-    downloaded: int = 0
-    skipped: int = 0
-    failed: int = 0
-    files: list[str] = field(default_factory=list)
-    errors: list[str] = field(default_factory=list)
 
 
 def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False, contents=None) -> MirrorResult:
@@ -39,8 +28,7 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
     if not explicit_dest:
         for entry in store.pending_archives(course.id):
             try:
-                finish_archive(store, entry["att_key"], Path(entry["root"]), Path(entry["current_path"]),
-                               entry["source"], entry["destination"], entry["identity"])
+                resume_archive(store, entry)
                 res.archived += 1
             except (OSError, ValueError) as exc:
                 blocked.add(entry["att_key"])
@@ -82,13 +70,11 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
                     continue
                 if att_key in blocked:
                     continue
-                archive = None
-                if placement.relocate:
-                    archive = prepare_archive(root, previous.relative_to(base), att_key, store)
-                transfer = Transfer(att_key, course.id, att.file_name, content.modified, previous,
-                                    placement.directory, root, layout_root, placement.rule, archive,
-                                    (course.course_id or course.id, att.file_name, ancestors))
-                copied = placement.action == "copy" and (not placement.relocate or archive is not None)
+                transfer = prepare_transfer(store, placement, key=att_key, course_id=course.id,
+                                            filename=att.file_name, modified=content.modified,
+                                            previous=previous, root=root, layout_root=layout_root,
+                                            origin=(course.course_id or course.id, att.file_name, ancestors))
+                copied = placement.action == "copy" and (not placement.relocate or transfer.archive is not None)
                 item = store.enqueue_download(course.course_id or course.id, att.file_name)
                 pending.append((item, att, transfer, copied))
             except Exception as exc:
@@ -96,7 +82,7 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
                 res.errors.append(f"{att.file_name}: {exc}")
         for item, att, transfer, copied in pending:
             try:
-                store.set_transfer_state(item, "copying" if copied else "downloading")
+                store.start_transfer(item, copied)
                 last_update = float("-inf")
 
                 def progress(written, total, queue_item=item):
@@ -110,10 +96,9 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
                     client.download_attachment(course.id, content.id, att.id, str(staged), progress=progress)
 
                 size = execute(store, transfer, now, res, None if copied else download)
-                store.update_transfer(item, size, size)
-                store.set_transfer_state(item, "copied" if copied else "done")
+                store.complete_transfer(item, size, copied)
             except Exception as e:  # noqa: BLE001
-                store.set_transfer_state(item, "failed", type(e).__name__)
+                store.fail_transfer(item, type(e).__name__)
                 res.failed += 1
                 res.errors.append(f"{att.file_name}: {type(e).__name__}")
             store.trim_transfers()

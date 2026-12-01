@@ -5,10 +5,10 @@ from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
-from .downloader import MirrorResult
-from .files.execute import Transfer, execute as execute_transfer
+from .files.result import MirrorResult
+from .files.execute import prepare_transfer, execute as execute_transfer
 from .files.plan import AttachmentSource, RegisteredFile, plan
-from .archive import finish_archive, prepare_archive
+from .archive import resume_archive
 from .config import AppPaths, load_config, load_course_layout
 from .locking import lock
 from .placement import available_target, blackboard_folder, course_base
@@ -53,21 +53,20 @@ def placement(row, store, root, layout, reserved):
         original = row["filename"]
         folder = blackboard_folder(root, json.loads(row["ancestors"]))
     decision = plan(AttachmentSource(key, original, folder), RegisteredFile(source, row), root, layout)
-    rule, directory = decision.rule, decision.directory
+    directory = decision.directory
     if directory.resolve() != directory.absolute():
         raise ValueError(f"目标目录包含链接或越界 {directory}")
     if any(p.exists() and not p.is_dir() for p in (directory, *directory.parents)):
         raise ValueError(f"目标目录被文件占用 {directory}")
     target = available_target(directory, original, store, key, source, source, reserved)
-    relocate = decision.relocate
     reserved.add(target)
-    archive = prepare_archive(root, source.relative_to(root), key, store, reserved) if relocate else None
-    if relocate and not archive:
+    transfer = prepare_transfer(store, decision, key=key, course_id=row["course_id"],
+                                filename=original, modified=row["src_modified_utc"], previous=source,
+                                root=root, layout_root=str(root.absolute()), target=target, reserved=reserved)
+    if decision.relocate and not transfer.archive:
         raise ValueError("旧文件无法安全归档")
-    if archive:
-        reserved.add(Path(archive[1]))
-    transfer = Transfer(key, row["course_id"], original, row["src_modified_utc"], source,
-                        directory, root, str(root.absolute()), rule, archive, target=target)
+    if transfer.archive:
+        reserved.add(Path(transfer.archive[1]))
     return transfer, decision
 
 
@@ -110,9 +109,7 @@ def _layout(paths, store, args):
                 if entry:
                     print(f"续办归档 {entry['source']} → {entry['destination']}")
                     if execute:
-                        finish_archive(store, row["att_key"], Path(entry["root"]),
-                                       Path(entry["current_path"]), entry["source"],
-                                       entry["destination"], entry["identity"])
+                        resume_archive(store, entry)
                     result.archived += 1
                 transfer, decision = placement(row, store, root, layout, reserved)
                 action = "已就位" if decision.action == "skip" else "复制"

@@ -5,7 +5,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..archive import finish_archive
+from ..archive import finish_archive, prepare_archive
 from ..filenames import digest
 from ..placement import available_target
 
@@ -24,6 +24,15 @@ class Transfer:
     archive: tuple | None
     origin: tuple | None = None
     target: Path | None = None
+
+
+def prepare_transfer(store, decision, *, key, course_id, filename, modified, previous,
+                     root, layout_root, origin=None, target=None, reserved=()):
+    archive = None
+    if decision.relocate:
+        archive = prepare_archive(root, previous.relative_to(root), key, store, reserved)
+    return Transfer(key, course_id, filename, modified, previous, decision.directory, root,
+                    layout_root, decision.rule, archive, origin, target)
 
 
 def execute(store, transfer, now, result, download=None):

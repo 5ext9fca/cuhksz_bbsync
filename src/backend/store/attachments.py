@@ -4,6 +4,10 @@ import json
 import sqlite3
 
 
+ACTIVE_TRANSFERS = ("waiting", "downloading", "copying")
+_ACTIVE_SQL = "(" + ",".join("?" for _ in ACTIVE_TRANSFERS) + ")"
+
+
 class AttachmentStore:
     def remember_origin(self, key, course_code, filename, ancestors):
         self._conn.execute("INSERT OR REPLACE INTO attachment_origin VALUES (?, ?, ?, ?)",
@@ -22,22 +26,32 @@ class AttachmentStore:
         ).lastrowid
 
     def update_transfer(self, item, written, total):
-        self._conn.execute("UPDATE download_queue SET written=?,total=? WHERE id=?",
+        self._conn.execute("UPDATE download_queue SET written=?,total=? WHERE id=? AND state IN ('downloading','copying')",
                            (written, total, item))
 
-    def set_transfer_state(self, item, state, error=None):
-        self._conn.execute("UPDATE download_queue SET state=?,error=? WHERE id=?",
-                           (state, error, item))
+    def start_transfer(self, item, copied):
+        self._conn.execute("UPDATE download_queue SET state=? WHERE id=? AND state='waiting'",
+                           ("copying" if copied else "downloading", item))
+
+    def fail_transfer(self, item, error):
+        self._conn.execute(f"UPDATE download_queue SET state='failed',error=? WHERE id=? AND state IN {_ACTIVE_SQL}",
+                           (error, item, *ACTIVE_TRANSFERS))
+
+    def complete_transfer(self, item, size, copied):
+        self._conn.execute(
+            "UPDATE download_queue SET written=?,total=?,state=?,error=NULL WHERE id=? AND state=?",
+            (size, size, "copied" if copied else "done", item, "copying" if copied else "downloading"),
+        )
 
     def interrupt_transfers(self):
         self._conn.execute("UPDATE download_queue SET state='interrupted' "
-                           "WHERE state IN ('waiting','downloading','copying')")
+                           f"WHERE state IN {_ACTIVE_SQL}", ACTIVE_TRANSFERS)
         self.trim_transfers()
 
     def trim_transfers(self):
         self._conn.execute("DELETE FROM download_queue WHERE id IN (SELECT id FROM download_queue "
-                           "WHERE state NOT IN ('waiting','downloading','copying') "
-                           "ORDER BY id DESC LIMIT -1 OFFSET 20)")
+                           f"WHERE state NOT IN {_ACTIVE_SQL} "
+                           "ORDER BY id DESC LIMIT -1 OFFSET 20)", ACTIVE_TRANSFERS)
 
     def download_queue(self):
         rows = self._conn.execute("SELECT * FROM download_queue ORDER BY "

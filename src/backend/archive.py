@@ -91,3 +91,8 @@ def finish_archive(store, key, root, current, source, destination, identity):
         raise ValueError(f"归档时旧文件已变化：{source}")
     source.unlink()
     store.finish_archive(key)
+
+
+def resume_archive(store, entry):
+    finish_archive(store, entry["att_key"], Path(entry["root"]), Path(entry["current_path"]),
+                   entry["source"], entry["destination"], entry["identity"])

@@ -83,7 +83,9 @@ with lock(paths, 'work'):
 def test_terminal_history_limit_and_profile_isolation(tmp_path):
     store = Store(tmp_path / "one.db")
     for i in range(25):
-        store.set_transfer_state(store.enqueue_download("course", str(i)), "done")
+        item = store.enqueue_download("course", str(i))
+        store.start_transfer(item, False)
+        store.complete_transfer(item, 1, False)
     store.trim_transfers()
     assert [r["filename"] for r in store.download_queue()] == [str(i) for i in range(24, 4, -1)]
     store.close()
@@ -107,3 +109,18 @@ def test_upgrade_keeps_download_index(tmp_path):
     assert store.download_queue() == []
     assert not store.need_download("att:1", "m1", 10)
     store.close()
+
+
+def test_late_progress_cannot_reopen_completed_transfer():
+    store = Store()
+    try:
+        item = store.enqueue_download("CS", "notes")
+        store.start_transfer(item, False)
+        store.complete_transfer(item, 12, False)
+        store.update_transfer(item, 2, 20)
+        store.fail_transfer(item, "late")
+        store.interrupt_transfers()
+        row, = store.download_queue()
+        assert (row["state"], row["written"], row["total"]) == ("done", 12, 12)
+    finally:
+        store.close()

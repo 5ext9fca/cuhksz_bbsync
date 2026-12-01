@@ -1,7 +1,7 @@
 """Machine-readable results shared by synchronization entry points."""
 from dataclasses import dataclass, field
 
-from .downloader import MirrorResult
+from .files.result import MirrorResult
 from .logging_setup import redact
 from .scanner import ScanResult
 

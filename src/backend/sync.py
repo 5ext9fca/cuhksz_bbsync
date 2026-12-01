@@ -76,6 +76,13 @@ def _scan_report(client, store, notifier, *, now: str, course_filter=None, archi
     return result
 
 
+def _record_course(store, course, result, outcome):
+    code = course.course_id or course.id
+    result.errors = [redact(message) for message in result.errors]
+    outcome.courses[code] = result
+    store.record_mirror_status(course, course_summary(code, result), bool(result.failed), now_utc())
+
+
 def _sync_courses(client, store, paths, cfg, outcome, discovery):
     directory = paths.root / "courses"
     if not any(directory.glob("*.toml")):
@@ -91,11 +98,9 @@ def _sync_courses(client, store, paths, cfg, outcome, discovery):
             result = mirror(client, store, course, cfg.download_dest, now=now_utc(), layout=layout,
                             contents=discovery.trees.get(course.id))
         except Exception as exc:
-            from .downloader import MirrorResult
+            from .files.result import MirrorResult
             result = MirrorResult(failed=1, errors=[str(exc)])
-        result.errors = [redact(message) for message in result.errors]
-        outcome.courses[code] = result
-        store.record_mirror_status(course, course_summary(code, result), bool(result.failed), now_utc())
+        _record_course(store, course, result, outcome)
 
 
 def pick_course(courses: list, ref: str):
@@ -134,10 +139,8 @@ def run_online(paths, kind, *, ref=None, dest=None):
                 base = course_base(course, dest or cfg.download_dest, layout, bool(dest))
                 result = mirror(client, store, course, dest or cfg.download_dest, now=now_utc(),
                                 layout=layout, explicit_dest=bool(dest))
-                result.errors = [redact(message) for message in result.errors]
-                outcome.courses[code] = result
                 outcome.destination = str(base)
-                store.record_mirror_status(course, course_summary(code, result), bool(result.failed), now_utc())
+                _record_course(store, course, result, outcome)
             else:
                 try:
                     outcome.scan = _scan_report(

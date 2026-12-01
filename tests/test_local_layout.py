@@ -1,4 +1,9 @@
 from contextlib import closing
+from types import SimpleNamespace
+
+import pytest
+
+from bbsync.downloader import mirror
 
 from bbsync import cli
 from bbsync.locking import lock
@@ -59,7 +64,8 @@ def test_missing_and_legacy_are_reported(tmp_path, monkeypatch, capsys):
     assert old.exists()
 
 
-def test_resume_interrupted_archive(tmp_path, monkeypatch):
+@pytest.mark.parametrize("online", [False, True])
+def test_resume_interrupted_archive(tmp_path, monkeypatch, online):
 
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
     root = tmp_path / "files"
@@ -78,7 +84,16 @@ def test_resume_interrupted_archive(tmp_path, monkeypatch):
         patch.setattr("bbsync.files.execute.finish_archive", interrupted)
         assert cli.main(["files", "apply"]) == 3
     assert old.exists()
-    assert cli.main(["files", "apply"]) == 0
+    new_root = tmp_path / "new"
+    (tmp_path / "courses/CS.toml").write_text(f"root='{new_root}'")
+    if online:
+        with closing(Store(tmp_path / "state.db")) as store:
+            result = mirror(None, store, SimpleNamespace(id="cid", course_id="CS"), new_root,
+                            now="later", contents=[])
+            assert result.archived == 1 and result.failed == 0
+    else:
+        assert cli.main(["files", "apply"]) == 0
+        assert (new_root / "lab.pdf").read_bytes() == b"original"
     assert not old.exists()
     assert (root / "labs/lab.pdf").read_bytes() == (root / "archive/lab.pdf").read_bytes()
 
