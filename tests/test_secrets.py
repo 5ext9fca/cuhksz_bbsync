@@ -36,11 +36,8 @@ def test_store_and_load():
 
 def test_load_missing_raises():
     secrets.clear_credentials()
-    try:
+    with pytest.raises(CredentialError):
         secrets.load_credentials()
-        assert False
-    except CredentialError:
-        pass
 
 
 class BrokenKeyring(KeyringBackend):

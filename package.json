@@ -1,7 +1,7 @@
 {
   "private": true,
   "scripts": {
-    "format:check": "prettier --check src/frontend/index.html 'src/frontend/static/*' 'tests/fixtures/*js'"
+    "format:check": "prettier --check src/frontend/index.html \"src/frontend/static/*\" \"tests/fixtures/*js\""
   },
   "devDependencies": { "prettier": "3.6.2" }
 }

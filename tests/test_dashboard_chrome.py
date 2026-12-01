@@ -1,5 +1,6 @@
 """Exercise dashboard request ordering and controls in a desktop browser."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,10 +9,14 @@ import pytest
 
 
 def test_desktop_scan_lifecycle(tmp_path):
-    chrome = shutil.which("google-chrome") or shutil.which("chromium")
+    chrome = (
+        os.environ.get("BBSYNC_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
+    )
     if not chrome:
         chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     if not Path(chrome).is_file():
+        if os.environ.get("BBSYNC_REQUIRE_BROWSER"):
+            pytest.fail("Chrome is required for desktop acceptance")
         pytest.skip("Chrome or Chromium is required")
     frontend = Path(__file__).resolve().parents[1] / "src/frontend"
     html = (frontend / "index.html").read_text()

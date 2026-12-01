@@ -1,0 +1,37 @@
+name: Checks
+on: [pull_request]
+
+jobs:
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.8"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: browser-actions/setup-chrome@v2
+        if: runner.os == 'Linux'
+        id: chrome
+      - run: uv sync --locked --extra dev
+      - run: uv run --locked ruff check src tests scripts
+      - run: uv run --locked ruff format --check src tests scripts
+      - run: npm ci
+      - run: npm run format:check
+      - run: uv run --locked pytest
+        env:
+          BBSYNC_CHROME: ${{ steps.chrome.outputs.chrome-path }}
+          BBSYNC_REQUIRE_BROWSER: ${{ runner.os == 'Linux' && '1' || '' }}
+      - run: python scripts/check_wheel.py
+        if: runner.os == 'Linux'

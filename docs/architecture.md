@@ -62,3 +62,29 @@ Blackboard 内部 ID 关联课程、作业、附件与运行结果。课程代�
 `POST /api/scan` 启动作业，`GET /api/scan` 读取子进程状态。浏览器在扫描期间轮询
 作业状态，结束后重新获取任务与报告。任务写入使用稳定的 `entity_key` 和 JSON 布尔值，
 参数错误返回 HTTP 400，未知任务返回 HTTP 404。
+
+## 模块与开发验证
+
+CLI 入口 `cli.py` 调用 `cli_parser.py` 注册命令，账号设置、本地操作和在线操作分属
+`cli_account.py`、`cli_local.py` 和 `cli_online.py`。`sync.run_online` 持有工作锁并记录运行结果。
+`config.py` 解析全局配置，`course_layout.py` 解析课程目录规则。
+`Store` 管理连接、schema、迁移及只读预览。扫描、通知、任务、浏览、附件、运行报告和认证
+分别通过同一连接上的 `scans`、`notifications`、`tasks`、`browse`、`attachments`、
+`reports`、`auth` 仓储访问。看板包入口负责实例发现和发布，`state.py` 管理每次请求的
+数据库访问，`server.py` 提供 HTTP 路由，`scan_job.py` 管理扫描子进程。
+
+在仓库根目录运行以下检查。桌面测试使用 Node 与 Chrome，可通过 `BBSYNC_CHROME` 指定
+浏览器可执行文件。设置 `BBSYNC_REQUIRE_BROWSER=1` 可要求浏览器场景必须执行。
+
+```sh
+uv sync --locked --extra dev
+uv run --locked ruff check src tests scripts
+uv run --locked ruff format --check src tests scripts
+npm ci
+npm run format:check
+uv run --locked pytest
+python scripts/check_wheel.py
+```
+
+安装验收脚本从当前提交构建 wheel，在临时虚拟环境运行两个 CLI 入口、模拟 Blackboard
+的完整配置流程及看板 HTTP 资源检查。PR 在 Linux、Windows 和 macOS 执行回归测试。

@@ -279,7 +279,9 @@ def test_same_session_switches_proxy_direct_proxy_before_each_request(monkeypatc
 
     assert urls == [SENSITIVE_URL] * 3
     assert len(transport._sess.calls) == 3
-    for decision, (actual_method, url, kwargs, options) in zip(decisions, transport._sess.calls):
+    for decision, (actual_method, url, kwargs, options) in zip(
+        decisions, transport._sess.calls, strict=True
+    ):
         assert actual_method == method
         assert url == SENSITIVE_URL
         assert kwargs["data"] == data
