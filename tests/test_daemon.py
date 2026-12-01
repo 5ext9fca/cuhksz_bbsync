@@ -12,7 +12,7 @@ from bbsync.config import AppPaths
 
 def test_lock_released_after_process_exit(tmp_path):
     paths = AppPaths(tmp_path)
-    code = ("from bbsync.daemon import lock; from bbsync.config import AppPaths; "
+    code = ("from bbsync.locking import lock; from bbsync.config import AppPaths; "
             "with_lock = lock(AppPaths(), 'work'); with_lock.__enter__()")
     import os
     env = dict(os.environ, BBSYNC_HOME=str(tmp_path))

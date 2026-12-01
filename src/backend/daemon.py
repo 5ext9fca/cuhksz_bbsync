@@ -1,37 +1,12 @@
 """Periodic synchronization and per-profile process locks."""
-import os
 import threading
 import time
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack
 
 from .config import load_config
 from .dashboard import discover_or_start
+from .locking import Busy, lock
 from .logging_setup import setup_logging
-
-
-class Busy(RuntimeError):
-    pass
-
-
-@contextmanager
-def lock(paths, name):
-    paths.ensure_dirs()
-    with (paths.root / f"{name}.lock").open("a+b") as file:
-        file.seek(0)
-        try:
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise Busy(f"已有任务运行中 ({name})") from exc
-        except PermissionError as exc:
-            if os.name != "nt":
-                raise
-            raise Busy(f"已有任务运行中 ({name})") from exc
-        yield
 
 
 def run_daemon(paths, sync=None):

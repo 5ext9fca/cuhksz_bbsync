@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path, PureWindowsPath
 
 from .config import AppPaths, load_config, load_course_layout, make_course_filter
-from .daemon import lock
+from .locking import lock
 
 
 def course_name(name):

@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 from bbsync.config import AppPaths
-from bbsync.daemon import lock
+from bbsync.locking import lock
 from bbsync.downloader import mirror
 from bbsync.store import Store, now_utc
 from bbsync.models import Attachment, Content

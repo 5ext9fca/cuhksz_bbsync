@@ -27,7 +27,7 @@ def discover_or_start(paths, port=None):
     import json
     import time
 
-    from ..daemon import Busy, lock
+    from ..locking import Busy, lock
 
     paths.ensure_dirs()
     deadline = time.monotonic() + 5

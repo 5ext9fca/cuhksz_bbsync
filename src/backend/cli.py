@@ -429,7 +429,7 @@ def main(argv=None) -> int:
             import os
             os.environ["BBSYNC_HOME"] = args.home
         if args.cmd in {"sync", "scan", "download", "repair-filenames"}:
-            from .daemon import lock
+            from .locking import lock
             with lock(AppPaths(), "work"):
                 return args.fn(args)
         return args.fn(args)

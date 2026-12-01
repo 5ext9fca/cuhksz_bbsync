@@ -43,7 +43,7 @@ class DashboardState:
             store.close()
 
     def downloads_payload(self):
-        from ..daemon import Busy, lock
+        from ..locking import Busy, lock
 
         store = self._sf()
         try:
@@ -61,7 +61,7 @@ class DashboardState:
             store.close()
 
     def online_report(self, store):
-        from ..daemon import Busy, lock
+        from ..locking import Busy, lock
 
         report = store.online_report()
         if self._paths and report and report["state"] == "running":

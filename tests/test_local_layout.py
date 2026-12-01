@@ -2,7 +2,7 @@ from contextlib import closing
 from pathlib import Path
 
 from bbsync import cli
-from bbsync.daemon import lock
+from bbsync.locking import lock
 from bbsync.config import AppPaths
 from bbsync.store import Store
 

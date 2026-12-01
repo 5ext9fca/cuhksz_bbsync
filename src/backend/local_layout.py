@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 from .archive import finish_archive, prepare_archive, rule_relocated
 from .config import AppPaths, load_config, load_course_layout
-from .daemon import lock
+from .locking import lock
 from .placement import available_target, blackboard_folder, course_base, target_directory
 from .filenames import digest
 from .store import Store, now_utc
