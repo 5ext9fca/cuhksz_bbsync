@@ -218,7 +218,7 @@ function run(source) {
 }
 function setState(value) {
   context.fixture = value;
-  run("STATE = fixture");
+  run("taskState = fixture");
 }
 function materializeInlineScan() {
   const markup = element("board").innerHTML;
@@ -260,7 +260,7 @@ async function pollOnce() {
 }
 function snapshot() {
   return {
-    state: JSON.parse(run("JSON.stringify(STATE)")),
+    state: JSON.parse(run("JSON.stringify(taskState)")),
     requests,
     text: [...elements.values()]
       .filter((e) => !e.hidden)

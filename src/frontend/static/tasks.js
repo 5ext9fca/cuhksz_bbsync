@@ -1,10 +1,10 @@
-let STATE = null;
+let taskState = null;
 
-let LOAD_SEQUENCE = 0;
-let LOAD_ERROR = false;
+let loadSequence = 0;
+let loadError = false;
 
-const SAVING = new Set();
-const OPEN_GROUPS = new Set();
+const saving = new Set();
+const openGroups = new Set();
 
 function jumpUrl(t) {
   const cid = t.course_id || String(t.entity_key || "").split(":")[1] || "";
@@ -25,25 +25,25 @@ function rowDate(t) {
   return `<div class="due">${esc(parts[0])}<small>${esc(parts.slice(1).join(" "))} 截止</small></div>`;
 }
 function hideButton(t) {
-  return `<button class="del" type="button" data-action="hide" data-key="${esc(t.entity_key)}" data-focus="hide:${esc(t.entity_key)}" title="隐藏此任务，可在已隐藏中恢复" aria-label="隐藏 ${esc(t.name)}" ${SAVING.has(t.entity_key) ? "disabled" : ""}>${icon("trash")}</button>`;
+  return `<button class="del" type="button" data-action="hide" data-key="${esc(t.entity_key)}" data-focus="hide:${esc(t.entity_key)}" title="隐藏此任务，可在已隐藏中恢复" aria-label="隐藏 ${esc(t.name)}" ${saving.has(t.entity_key) ? "disabled" : ""}>${icon("trash")}</button>`;
 }
 function taskRow(t, i) {
   const due = parseUTC(t.due_utc);
   const status = t.done ? "已完成" : deadlineStatus(due, Date.now());
-  return `<article class="task ${t.done ? "done" : classify(due, Date.now())} ${SAVING.has(t.entity_key) ? "is-saving" : ""}"><button class="check" type="button" role="checkbox" aria-checked="${!!t.done}" aria-label="${t.done ? "标记未完成" : "标记完成"}：${esc(t.name)}" data-action="done" data-key="${esc(t.entity_key)}" data-done="${!t.done}" data-focus="done:${esc(t.entity_key)}" ${SAVING.has(t.entity_key) ? "disabled" : ""}><span class="check-shape">${icon("check")}</span></button>${rowMain(t)}${rowDate(t)}<span class="status">${esc(status)}</span>${hideButton(t)}</article>`;
+  return `<article class="task ${t.done ? "done" : classify(due, Date.now())} ${saving.has(t.entity_key) ? "is-saving" : ""}"><button class="check" type="button" role="checkbox" aria-checked="${!!t.done}" aria-label="${t.done ? "标记未完成" : "标记完成"}：${esc(t.name)}" data-action="done" data-key="${esc(t.entity_key)}" data-done="${!t.done}" data-focus="done:${esc(t.entity_key)}" ${saving.has(t.entity_key) ? "disabled" : ""}><span class="check-shape">${icon("check")}</span></button>${rowMain(t)}${rowDate(t)}<span class="status">${esc(status)}</span>${hideButton(t)}</article>`;
 }
 function pendingRow(t, i) {
   const waited = Number.isFinite(t.waited_days)
     ? `${t.waited_days}天待批改`
     : "等待批改";
-  return `<article class="task pending ${SAVING.has(t.entity_key) ? "is-saving" : ""}"><span class="row-symbol">${icon("clock")}</span>${rowMain(t)}${rowDate(t)}<span class="status" title="${t.waited_days >= 14 ? "已等待较久，可向老师确认批改进度" : "已提交，等待老师批改"}">${esc(waited)}${t.waited_days >= 14 ? "<small>可向老师确认</small>" : ""}</span>${hideButton(t)}</article>`;
+  return `<article class="task pending ${saving.has(t.entity_key) ? "is-saving" : ""}"><span class="row-symbol">${icon("clock")}</span>${rowMain(t)}${rowDate(t)}<span class="status" title="${t.waited_days >= 14 ? "已等待较久，可向老师确认批改进度" : "已提交，等待老师批改"}">${esc(waited)}${t.waited_days >= 14 ? "<small>可向老师确认</small>" : ""}</span>${hideButton(t)}</article>`;
 }
 function hiddenRow(t, i) {
-  return `<article class="task hidden-task ${SAVING.has(t.entity_key) ? "is-saving" : ""}"><span class="row-symbol">${icon("trash")}</span>${rowMain(t)}${rowDate(t)}<button class="restore" type="button" data-action="restore" data-key="${esc(t.entity_key)}" data-focus="restore:${esc(t.entity_key)}" aria-label="恢复 ${esc(t.name)}" ${SAVING.has(t.entity_key) ? "disabled" : ""}>${icon("restore")}恢复</button></article>`;
+  return `<article class="task hidden-task ${saving.has(t.entity_key) ? "is-saving" : ""}"><span class="row-symbol">${icon("trash")}</span>${rowMain(t)}${rowDate(t)}<button class="restore" type="button" data-action="restore" data-key="${esc(t.entity_key)}" data-focus="restore:${esc(t.entity_key)}" aria-label="恢复 ${esc(t.name)}" ${saving.has(t.entity_key) ? "disabled" : ""}>${icon("restore")}恢复</button></article>`;
 }
 function group(id, label, items, row) {
   if (!items.length) return "";
-  return `<details class="disclosure" id="${id}" ${OPEN_GROUPS.has(id) ? "open" : ""}><summary>${icon("chevron")}<span>${label}</span><span class="count">${count(items.length)}</span></summary><div class="list">${items.map(row).join("")}</div></details>`;
+  return `<details class="disclosure" id="${id}" ${openGroups.has(id) ? "open" : ""}><summary>${icon("chevron")}<span>${label}</span><span class="count">${count(items.length)}</span></summary><div class="list">${items.map(row).join("")}</div></details>`;
 }
 function notice(message, kind = "error", retry = true, action = "load") {
   const box = $("#notice");
@@ -62,23 +62,23 @@ function restoreFocus(focusKey) {
     const parent = target.closest("details");
     if (parent) {
       parent.open = true;
-      OPEN_GROUPS.add(parent.id);
+      openGroups.add(parent.id);
     }
     target.focus({ preventScroll: true });
   } else if (!target) $("#boardHeading")?.focus({ preventScroll: true });
 }
 function render() {
-  if (!STATE) return;
+  if (!taskState) return;
   for (const d of document.querySelectorAll("details.disclosure")) {
-    if (d.open) OPEN_GROUPS.add(d.id);
-    else OPEN_GROUPS.delete(d.id);
+    if (d.open) openGroups.add(d.id);
+    else openGroups.delete(d.id);
   }
   const active = document.activeElement;
   const focusKey = active?.getAttribute?.("data-focus");
   const focusSummary =
     active?.tagName === "SUMMARY" ? active.parentElement?.id : null;
   const now = Date.now(),
-    tasks = STATE.tasks.slice();
+    tasks = taskState.tasks.slice();
   const dateOrder = (t) => parseUTC(t.due_utc)?.getTime() ?? Infinity;
   const todo = tasks
     .filter((t) => !t.done)
@@ -86,8 +86,8 @@ function render() {
   const done = tasks
     .filter((t) => t.done)
     .sort((a, b) => dateOrder(b) - dateOrder(a));
-  const pend = STATE.pending || [],
-    hidden = STATE.hidden || [];
+  const pend = taskState.pending || [],
+    hidden = taskState.hidden || [];
   $("#metrics").innerHTML = [
     ["待完成", todo.length],
     ["待批改", pend.length],
@@ -109,12 +109,12 @@ function render() {
     focus.setAttribute("aria-label", label);
     focus.innerHTML = `<span class="deadline-symbol">${icon("calendar")}</span><div><p class="deadline-label">${label}</p><div class="deadline-name"><span>${esc(courseShort(next.course || next.course_id))}</span>${esc(next.name)}</div></div><div class="deadline-time">${esc(deadlineStatus(due, now))}<small>${esc(fmt(due))}</small></div>`;
   }
-  const last = parseUTC(STATE.last_scan);
+  const last = parseUTC(taskState.last_scan);
   const stale = last && now - last > 12 * 3600000;
   let html = `<div class="section-heading"><h2 id="boardHeading" tabindex="-1">待完成<span class="count">${count(todo.length)}</span></h2><span class="sort-label">按截止时间排序</span></div>`;
   if (todo.length)
     html += `<div class="list">${todo.map(taskRow).join("")}</div>`;
-  else if (!STATE.last_scan)
+  else if (!taskState.last_scan)
     html += `<div class="empty"><span class="empty-symbol">${icon("calendar")}</span><h3>从第一次同步开始</h3><p>扫描 Blackboard，将课程与作业整理到这里。</p><button class="scan" type="button" data-action="scan" ${scanController.active ? "disabled" : ""}>${icon("refresh")}${scanController.active ? "扫描中" : "扫描课程"}</button></div>`;
   else
     html += `<div class="empty"><span class="empty-symbol">${icon("check")}</span><h3>暂时没有待完成的作业</h3><p>${stale ? "当前缓存中没有待完成的作业，请扫描确认最新情况。" : pend.length ? "已提交的作业，可以在下方查看批改进度。" : "清单已整理好，留一点时间给自己。"}</p></div>`;
@@ -124,8 +124,8 @@ function render() {
   $("#lastScan").textContent = last
     ? `上次扫描 · ${elapsedSince(last, now)}`
     : "尚未扫描";
-  $("#demoLabel").hidden = !STATE.demo;
-  if (!LOAD_ERROR && !scanController.renderNotice()) {
+  $("#demoLabel").hidden = !taskState.demo;
+  if (!loadError && !scanController.renderNotice()) {
     if (stale)
       notice(
         "清单超过 12 小时未更新；当前记录可能不完整，建议扫描一次。",
@@ -144,7 +144,7 @@ function render() {
 }
 
 async function load() {
-  const seq = ++LOAD_SEQUENCE;
+  const seq = ++loadSequence;
   try {
     const [data, scan, report] = await Promise.all(
       ["/api/tasks", "/api/scan", "/api/runs/latest"].map((url) =>
@@ -168,24 +168,24 @@ async function load() {
       )
     )
       throw new Error("清单暂不可用");
-    if (seq !== LOAD_SEQUENCE) return false;
-    const previousScan = STATE?.last_scan;
-    STATE = { ...data, scan };
+    if (seq !== loadSequence) return false;
+    const previousScan = taskState?.last_scan;
+    taskState = { ...data, scan };
     renderOnlineReport(report);
-    if (view !== "tasks" && previousScan !== data.last_scan) showBrowse();
-    LOAD_ERROR = false;
+    if (previousScan !== data.last_scan) browseView.refresh();
+    loadError = false;
     scanController.observe(scan);
     render();
     return true;
   } catch (_) {
-    if (seq !== LOAD_SEQUENCE) return false;
-    LOAD_ERROR = true;
+    if (seq !== loadSequence) return false;
+    loadError = true;
     notice(
-      STATE
+      taskState
         ? "连接暂时中断，当前显示上次读取的清单。"
         : "暂时无法连接看板，请确认本机 bbsync 看板仍在运行。",
     );
-    if (!STATE) {
+    if (!taskState) {
       $("#board").setAttribute("aria-busy", "false");
       $("#board").innerHTML =
         `<div class="empty"><span class="empty-symbol">${icon("restore")}</span><h3>清单暂时无法载入</h3><p>重新连接后，你的课程任务会出现在这里。</p></div>`;
@@ -195,13 +195,13 @@ async function load() {
   }
 }
 async function mutate(path, key, payload, message) {
-  if (!STATE || SAVING.has(key)) return;
+  if (!taskState || saving.has(key)) return;
   const active = document.activeElement;
   const focusKey =
     active?.getAttribute?.("data-key") === key
       ? active.getAttribute("data-focus")
       : null;
-  SAVING.add(key);
+  saving.add(key);
   render();
   try {
     await request(path, {
@@ -214,7 +214,7 @@ async function mutate(path, key, payload, message) {
   } catch (_) {
     toast("操作未能确认，请重试。清单未作更改。");
   } finally {
-    SAVING.delete(key);
+    saving.delete(key);
     const activeNow = document.activeElement;
     const shouldRestore =
       focusKey &&
@@ -223,9 +223,9 @@ async function mutate(path, key, payload, message) {
         activeNow.getAttribute?.("data-focus") === focusKey);
     render();
     if (shouldRestore) {
-      const destination = STATE.hidden.some((t) => t.entity_key === key)
+      const destination = taskState.hidden.some((t) => t.entity_key === key)
         ? `restore:${key}`
-        : STATE.pending.some((t) => t.entity_key === key)
+        : taskState.pending.some((t) => t.entity_key === key)
           ? `link:${key}`
           : focusKey.startsWith("restore:")
             ? `link:${key}`
@@ -292,3 +292,30 @@ function renderOnlineReport(report) {
   $("#onlineDimensions").textContent = details.join("\n");
   $("#onlineIssues").textContent = issues.join("\n");
 }
+
+let taskTimer;
+const taskView = {
+  invalidate() {
+    return ++loadSequence;
+  },
+  current(sequence) {
+    return sequence === loadSequence;
+  },
+  observeScan(scan) {
+    if (taskState) taskState = { ...taskState, scan };
+  },
+  get snapshot() {
+    return taskState;
+  },
+  startTimer() {
+    clearInterval(taskTimer);
+    taskTimer = setInterval(async () => {
+      if (pageActive && !document.hidden && !scanController.active)
+        await load();
+    }, 60000);
+  },
+  pause() {
+    clearInterval(taskTimer);
+    this.invalidate();
+  },
+};

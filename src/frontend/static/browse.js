@@ -62,6 +62,7 @@ function monthGrid(items) {
   return `<div class="browse-tools">${control("month", -1, "上月")}<strong>${month}</strong>${control("month", 1, "下月")}${control("today", "", "今天")}</div>
     <div class="month-grid">${cells}</div><h3>${day}</h3>${rows.join("") || "当天没有截止项目"}`;
 }
+let lastBrowseResult;
 async function showBrowse() {
   const version = ++browseVersion;
   const panel = $("#browsePanel");
@@ -75,6 +76,13 @@ async function showBrowse() {
       String(button.dataset.value === current),
     );
   if (panel.hidden) return;
+  const selection = JSON.stringify([
+    current,
+    openCourse,
+    directory,
+    courseFilter,
+    day,
+  ]);
   try {
     const roster = await request("/api/courses");
     if (version !== browseVersion) return;
@@ -148,10 +156,16 @@ async function showBrowse() {
               .join("") || empty;
       }
     }
+    lastBrowseResult = { selection, html };
     panel.innerHTML = html;
   } catch {
     if (version === browseVersion)
-      panel.innerHTML = "读取失败。" + control("retry", "", "重试");
+      panel.innerHTML =
+        (lastBrowseResult?.selection === selection
+          ? lastBrowseResult.html
+          : "") +
+        "读取失败。" +
+        control("retry", "", "重试");
   }
 }
 function browseClick(event) {
@@ -192,3 +206,16 @@ function browseClick(event) {
   $("#browsePanel").textContent = "正在读取…";
   showBrowse();
 }
+
+const browseView = {
+  pause() {
+    ++browseVersion;
+  },
+  refresh() {
+    if (view !== "tasks") return showBrowse();
+  },
+  filter(value) {
+    courseFilter = value;
+    return showBrowse();
+  },
+};

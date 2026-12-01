@@ -1,5 +1,5 @@
 const scanController = (() => {
-  let SCAN_ACTIVE = false;
+  let scanActive = false;
 
   let scanTimer = null;
   let watchedScanId = null;
@@ -15,7 +15,7 @@ const scanController = (() => {
   const SCAN_WAIT_LIMIT = 16 * 60000;
 
   function setScanBusy(busy) {
-    SCAN_ACTIVE = busy;
+    scanActive = busy;
     const b = $("#scanBtn");
     b.disabled = busy;
     b.classList.toggle("spin", busy);
@@ -60,7 +60,7 @@ const scanController = (() => {
   }
   function scheduleScanPoll() {
     if (
-      !SCAN_ACTIVE ||
+      !scanActive ||
       scanTimer !== null ||
       scanPollInFlight ||
       !pageActive ||
@@ -69,21 +69,21 @@ const scanController = (() => {
       return;
     scanTimer = setTimeout(async () => {
       scanTimer = null;
-      if (!SCAN_ACTIVE || !pageActive || document.hidden || scanWaitExpired())
+      if (!scanActive || !pageActive || document.hidden || scanWaitExpired())
         return;
       scanPollInFlight = true;
-      const seq = ++LOAD_SEQUENCE;
+      const seq = taskView.invalidate();
       const epoch = pageEpoch;
       try {
         const scan = await request("/api/scan", { cache: "no-store" });
-        if (seq !== LOAD_SEQUENCE || epoch !== pageEpoch) return;
-        if (STATE) STATE = { ...STATE, scan };
+        if (!taskView.current(seq) || epoch !== pageEpoch) return;
+        taskView.observeScan(scan);
         syncScanStatus(scan);
         if (scan?.state !== "running") await load();
         else if (scanNotice)
           notice(scanNotice, scanNoticeKind, false, scanNoticeAction);
       } catch (_) {
-        if (seq === LOAD_SEQUENCE && epoch === pageEpoch)
+        if (taskView.current(seq) && epoch === pageEpoch)
           notice("连接暂时中断，当前显示上次读取的清单。");
       } finally {
         scanPollInFlight = false;
@@ -154,28 +154,28 @@ const scanController = (() => {
       toast(scan.message || "扫描已完成，清单已更新。");
   }
   async function doScan() {
-    if (SCAN_ACTIVE) return;
-    if (STATE && !validScanStatus(STATE.scan)) {
-      syncScanStatus(STATE.scan);
+    if (scanActive) return;
+    if (taskView.snapshot && !validScanStatus(taskView.snapshot.scan)) {
+      syncScanStatus(taskView.snapshot.scan);
       notice(scanNotice, scanNoticeKind);
       return;
     }
     const epoch = pageEpoch;
-    ++LOAD_SEQUENCE;
+    taskView.invalidate();
     setScanBusy(true);
     scanRequestPending = true;
     if (scanNotice) notice(scanNotice, scanNoticeKind, false, scanNoticeAction);
     try {
       const result = await request("/api/scan", { method: "POST" });
       if (epoch !== pageEpoch) return;
-      ++LOAD_SEQUENCE;
+      taskView.invalidate();
       watchedScanId = null;
       scanWaitStarted = null;
       expiredScanId = null;
       syncScanStatus(result.scan);
     } catch (error) {
       if (epoch !== pageEpoch) return;
-      ++LOAD_SEQUENCE;
+      taskView.invalidate();
       stopScanPolling();
       setScanBusy(false);
       if (validScanStatus(error.responseData?.scan))
@@ -190,7 +190,7 @@ const scanController = (() => {
       if (epoch !== pageEpoch) return;
       scanRequestPending = false;
       if (scanNotice)
-        notice(scanNotice, scanNoticeKind, !SCAN_ACTIVE, scanNoticeAction);
+        notice(scanNotice, scanNoticeKind, !scanActive, scanNoticeAction);
     }
   }
 
@@ -200,11 +200,11 @@ const scanController = (() => {
       if (!scanRequestPending) syncScanStatus(scan);
     },
     get active() {
-      return SCAN_ACTIVE;
+      return scanActive;
     },
     renderNotice() {
       if (scanNotice)
-        notice(scanNotice, scanNoticeKind, !SCAN_ACTIVE, scanNoticeAction);
+        notice(scanNotice, scanNoticeKind, !scanActive, scanNoticeAction);
       return Boolean(scanNotice);
     },
     pause() {

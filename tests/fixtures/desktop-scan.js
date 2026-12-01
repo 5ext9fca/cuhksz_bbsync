@@ -97,7 +97,7 @@ window.fetch = async (url, options = {}) => {
     document.querySelector('[data-value="tasks"]').click();
     await toggle("col:c:hw", true);
     check(
-      !STATE.tasks[0].done &&
+      !taskState.tasks[0].done &&
         document.querySelector("#toast").textContent.includes("重试"),
       "failed write",
     );

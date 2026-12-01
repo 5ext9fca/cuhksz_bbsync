@@ -21,16 +21,13 @@ $("#viewNav").addEventListener("click", browseClick);
 $("#browsePanel").addEventListener("click", browseClick);
 $("#browsePanel").addEventListener("change", (event) => {
   if (event.target.id === "courseFilter") {
-    courseFilter = event.target.value;
-    showBrowse();
+    browseView.filter(event.target.value);
   }
 });
 refreshQueue();
 setThemeIcon();
 load();
-setInterval(async () => {
-  if (pageActive && !document.hidden && !scanController.active) await load();
-}, 60000);
+taskView.startTimer();
 window.addEventListener("pagehide", () => {
   pageActive = false;
   pauseRefresh();
@@ -48,14 +45,14 @@ document.addEventListener("visibilitychange", () => {
 
 function pauseRefresh() {
   ++pageEpoch;
-  ++LOAD_SEQUENCE;
-  ++browseVersion;
-  clearTimeout(queueTimer);
-  queueLoading = false;
+  taskView.pause();
+  browseView.pause();
+  downloadView.pause();
   scanController.pause();
 }
 function resumeRefresh() {
+  taskView.startTimer();
   refreshQueue();
   load();
-  if (view !== "tasks") showBrowse();
+  browseView.refresh();
 }
