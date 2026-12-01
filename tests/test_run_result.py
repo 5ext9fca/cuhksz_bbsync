@@ -1,7 +1,7 @@
 from bbsync.cli import exit_code
 from bbsync.downloader import MirrorResult
-from bbsync.outcome import RunResult
 from bbsync.models import CourseRef
+from bbsync.outcome import RunResult
 from bbsync.scanner import DimensionResult, ScanResult
 
 
@@ -18,7 +18,9 @@ def test_outcome_combines_completed_work_and_failures():
 def test_discovery_retries_failed_roster_without_repeating_identity():
     from types import SimpleNamespace
     from unittest.mock import Mock
+
     import pytest
+
     from bbsync.sync import Discovery
 
     client = Mock()

@@ -23,7 +23,9 @@ def routing(monkeypatch):
     monkeypatch.setattr(proxy, "_system_proxy_bypass", bypass)
     monkeypatch.setattr(socket, "create_connection", connect)
     monkeypatch.setattr(socket, "getaddrinfo", Mock(side_effect=AssertionError("No DNS probes")))
-    monkeypatch.setattr(urllib.request, "urlopen", Mock(side_effect=AssertionError("No HTTP probes")))
+    monkeypatch.setattr(
+        urllib.request, "urlopen", Mock(side_effect=AssertionError("No HTTP probes"))
+    )
     return environment, system, bypass, connect, connection
 
 
@@ -80,11 +82,14 @@ def test_local_proxy_stopping_and_starting_changes_route_without_restart(routing
     assert connection.__exit__.call_count == 2
 
 
-@pytest.mark.parametrize("configured,address", [
-    ("http://localhost", ("localhost", 80)),
-    ("https://127.0.0.2", ("127.0.0.2", 443)),
-    ("socks5h://[::1]", ("::1", 1080)),
-])
+@pytest.mark.parametrize(
+    "configured,address",
+    [
+        ("http://localhost", ("localhost", 80)),
+        ("https://127.0.0.2", ("127.0.0.2", 443)),
+        ("socks5h://[::1]", ("::1", 1080)),
+    ],
+)
 def test_local_proxy_addresses_and_default_ports_are_probed(routing, configured, address):
     environment, _, _, connect, connection = routing
     environment.return_value = {"https": configured}

@@ -1,4 +1,5 @@
 """Compare a course's observed facts with its committed snapshots."""
+
 from .facts import Assignment, Change, ContentSnapshot, Event
 from .models import ColumnStatus
 

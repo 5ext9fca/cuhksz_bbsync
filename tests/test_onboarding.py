@@ -10,10 +10,15 @@ from bbsync.config import AppPaths
 from bbsync.dashboard import discover_or_start
 
 
-@pytest.mark.parametrize("answer,verified,sync_code,opens", [
-    ("", True, 0, True), ("n", True, 0, False),
-    ("y", True, 1, False), ("", False, 0, False),
-])
+@pytest.mark.parametrize(
+    "answer,verified,sync_code,opens",
+    [
+        ("", True, 0, True),
+        ("n", True, 0, False),
+        ("y", True, 1, False),
+        ("", False, 0, False),
+    ],
+)
 def test_interactive_setup(monkeypatch, answer, verified, sync_code, opens):
     for key in ("BBSYNC_USERNAME", "BBSYNC_PASSWORD"):
         monkeypatch.delenv(key, raising=False)
@@ -44,7 +49,9 @@ def test_dashboard_discovery(tmp_path):
     thread.start()
     try:
         with ThreadPoolExecutor(2) as pool:
-            assert list(pool.map(lambda _: discover_or_start(paths), range(2))) == [(None, port)] * 2
+            assert (
+                list(pool.map(lambda _: discover_or_start(paths), range(2))) == [(None, port)] * 2
+            )
         assert discover_or_start(paths, port) == (None, port)
         other, other_port = discover_or_start(AppPaths(tmp_path / "other"), port)
         other.server_close()

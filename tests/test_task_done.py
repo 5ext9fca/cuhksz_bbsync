@@ -14,8 +14,11 @@ def _seed(store, colid, name, status="None", score=None):
     store.establish_baseline(CID, "columns", NOW)
     known = store.known_entities(CID, "column")
     ch = diff_columns(
-        known, [Column(colid, name, DUE)], {colid: ColumnStatus(status, score)},
-        cid=CID, suppress=False,
+        known,
+        [Column(colid, name, DUE)],
+        {colid: ColumnStatus(status, score)},
+        cid=CID,
+        suppress=False,
     )
     for c in ch:
         store.apply_change(c, NOW, CID, 1)
@@ -38,13 +41,13 @@ def test_mark_done_then_undone_roundtrip():
     assert "已完成" in msg
     acts = s.actionable_tasks()
     assert acts[0]["done"] is True
-    assert s.outstanding_tasks() == []          # 不再计入未完成
-    assert "✓" in format_tasks(acts, NOW)        # 仍显示(可被撤销)
+    assert s.outstanding_tasks() == []  # 不再计入未完成
+    assert "✓" in format_tasks(acts, NOW)  # 仍显示(可被撤销)
 
     msg2 = run_mark_done(s, "col:_c1:_h1", done=False, now=NOW)
     assert "未完成" in msg2
     assert s.actionable_tasks()[0]["done"] is False
-    assert len(s.outstanding_tasks()) == 1       # 撤销后重新计入
+    assert len(s.outstanding_tasks()) == 1  # 撤销后重新计入
 
 
 def test_hide_and_restore():
@@ -52,20 +55,20 @@ def test_hide_and_restore():
     _seed(s, "_h1", "HW1", "None")
     ek = s.actionable_tasks()[0]["entity_key"]
     s.set_hidden(ek, True, NOW)
-    assert s.actionable_tasks() == []          # 删除后从清单消失
+    assert s.actionable_tasks() == []  # 删除后从清单消失
     h = s.hidden_tasks()
     assert len(h) == 1 and h[0]["entity_key"] == ek and h[0]["name"] == "HW1"
-    s.set_hidden(ek, False, NOW)               # 从回收站恢复
+    s.set_hidden(ek, False, NOW)  # 从回收站恢复
     assert len(s.actionable_tasks()) == 1
     assert s.hidden_tasks() == []
 
 
 def test_hidden_excludes_from_pending():
     s = Store(":memory:")
-    _seed(s, "_h1", "HW1", "NeedsGrading")     # 已交待批改
+    _seed(s, "_h1", "HW1", "NeedsGrading")  # 已交待批改
     ek = s.submitted_ungraded()[0]["entity_key"]
     s.set_hidden(ek, True, NOW)
-    assert s.submitted_ungraded() == []        # 删除的也不在待批改
+    assert s.submitted_ungraded() == []  # 删除的也不在待批改
 
 
 def test_mark_done_out_of_range_raises():
@@ -77,6 +80,7 @@ def test_mark_done_out_of_range_raises():
 @pytest.mark.parametrize("count", [1, 100])
 def test_task_queries_read_once_with_stable_numbering(count):
     from contextlib import closing
+
     with closing(Store()) as store:
         # Reverse lexical order to distinguish insertion order at equal deadlines.
         names = [f"HW{i}" for i in reversed(range(count))]
@@ -87,7 +91,10 @@ def test_task_queries_read_once_with_stable_numbering(count):
         _seed(store, "zero", "zero", "NeedsGrading", 0)
         store.set_hidden("col:_c1:hidden", True, NOW)
         store._conn.execute("UPDATE seen_entity SET due_utc=NULL WHERE bb_id='waiting'")
-        for query, expected in [(store.actionable_tasks, names), (store.submitted_ungraded, ["waiting"])]:
+        for query, expected in [
+            (store.actionable_tasks, names),
+            (store.submitted_ungraded, ["waiting"]),
+        ]:
             statements = []
             store._conn.set_trace_callback(statements.append)
             rows = query()
@@ -107,10 +114,14 @@ def test_overdue_archive_is_atomic_and_retryable():
         for name in ("old", "hidden", "equal", "later", "manual", "graded", "waiting", "scored"):
             _seed(store, name, name)
         db = store._conn
-        db.execute("UPDATE seen_entity SET due_utc=?, grade_status=NULL WHERE bb_id!='equal'", (NOW,))
+        db.execute(
+            "UPDATE seen_entity SET due_utc=?, grade_status=NULL WHERE bb_id!='equal'", (NOW,)
+        )
         db.execute("UPDATE seen_entity SET due_utc=? WHERE bb_id='later'", (now,))
         store.set_hidden("col:_c1:hidden", True, NOW)
-        db.execute("""UPDATE seen_entity SET payload_json='{"score_possible":0}' WHERE bb_id='hidden'""")
+        db.execute(
+            """UPDATE seen_entity SET payload_json='{"score_possible":0}' WHERE bb_id='hidden'"""
+        )
         store.mark_manual_done("col:_c1:manual", True, NOW)
         db.execute("UPDATE seen_entity SET grade_status='Graded' WHERE bb_id='graded'")
         db.execute("UPDATE seen_entity SET grade_status='NeedsGrading' WHERE bb_id='waiting'")
@@ -133,4 +144,7 @@ def test_overdue_archive_is_atomic_and_retryable():
         assert store.archive_overdue(now, 1) == 0
         known = store.known_entities(CID, "column")
         assert len(known) == 8
-        assert {r[0] for r in db.execute("SELECT bb_id FROM seen_entity WHERE archived=1")} == {"old", "hidden"}
+        assert {r[0] for r in db.execute("SELECT bb_id FROM seen_entity WHERE archived=1")} == {
+            "old",
+            "hidden",
+        }

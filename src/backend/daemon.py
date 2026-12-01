@@ -1,13 +1,14 @@
 """Periodic synchronization and per-profile process locks."""
+
 import threading
 import time
 from contextlib import ExitStack
 
-from .outcome import render_run
 from .config import load_config
 from .dashboard import discover_or_start
 from .locking import Busy, lock
 from .logging_setup import setup_logging
+from .outcome import render_run
 
 
 def run_daemon(paths, sync=None):

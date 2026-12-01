@@ -157,7 +157,9 @@ class BbClient:
         """递归整棵内容树，产出 (祖先文件夹标题列表, Content)。带深度/环守卫。"""
         seen: set[str] = set()
 
-        def rec(items: list[Content], ancestors: list[str], depth: int, parent_id: str | None = None):
+        def rec(
+            items: list[Content], ancestors: list[str], depth: int, parent_id: str | None = None
+        ):
             if depth > max_depth:
                 return
             for c in items:
@@ -178,12 +180,15 @@ class BbClient:
             tolerate_missing=True,
         )
         return [
-            Attachment(id=a["id"], file_name=a.get("fileName") or a["id"],
-                       mime_type=a.get("mimeType"))
+            Attachment(
+                id=a["id"], file_name=a.get("fileName") or a["id"], mime_type=a.get("mimeType")
+            )
             for a in rows
         ]
 
-    def download_attachment(self, cid: str, content_id: str, att_id: str, path: str, *, progress=None) -> int:
+    def download_attachment(
+        self, cid: str, content_id: str, att_id: str, path: str, *, progress=None
+    ) -> int:
         url = f"{BB}{API}/courses/{cid}/contents/{content_id}/attachments/{att_id}/download"
         if progress is None:
             return self._t.download_to(url, path)

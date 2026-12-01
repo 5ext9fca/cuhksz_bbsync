@@ -10,6 +10,7 @@ variant 用于"同一实体的合法多次提醒":
   deadline_changed -> variant = 新的 due_utc（改两次期 = 两次提醒）
   其它默认无 variant（一次性）
 """
+
 from __future__ import annotations
 
 

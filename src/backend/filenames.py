@@ -1,4 +1,5 @@
 """Local download name reconciliation."""
+
 import hashlib
 import json
 import os
@@ -46,8 +47,15 @@ def plan(db):
             if not target.exists() or target.is_file() and digest(target) == checksum:
                 break
         reserved.add(target)
-        changes.append(dict(key=key, old=str(source), new=str(target), sha256=checksum,
-                            action="merge" if target.exists() else "rename"))
+        changes.append(
+            dict(
+                key=key,
+                old=str(source),
+                new=str(target),
+                sha256=checksum,
+                action="merge" if target.exists() else "rename",
+            )
+        )
 
     for key, name in rows:
         source = Path(name)
@@ -73,7 +81,11 @@ def apply_entry(db, entry):
     if key in pending or old in paths or new in paths:
         raise ValueError(f"路径涉及待办归档：{old} → {new}")
     for path in (old, new):
-        if path.resolve() != path or path.exists() and (not path.is_file() or digest(path) != checksum):
+        if (
+            path.resolve() != path
+            or path.exists()
+            and (not path.is_file() or digest(path) != checksum)
+        ):
             raise ValueError(f"文件已变化：{path}")
     repository.verify_mapping(key, old, new)
     if not new.exists():
@@ -99,7 +111,9 @@ def repair(args):
                 run = Path(tempfile.mkdtemp(prefix="filename-backup-", dir=paths.root))
                 with sqlite3.connect(run / "state.db") as backup:
                     db.backup(backup)
-                (run / "mapping.json").write_text(json.dumps([changes, skipped], ensure_ascii=False, indent=2))
+                (run / "mapping.json").write_text(
+                    json.dumps([changes, skipped], ensure_ascii=False, indent=2)
+                )
                 temp = journal.with_suffix(".tmp")
                 temp.write_text(json.dumps(str(run)))
                 temp.replace(journal)
@@ -112,5 +126,7 @@ def repair(args):
             print(f"备份与映射清单：{run}")
         for path in skipped:
             print(f"跳过：{path}")
-        print(f"映射 {sum(bool(e['key']) for e in changes)}，旧版副本 {sum(not e['key'] for e in changes)}，跳过 {len(skipped)}")
+        print(
+            f"映射 {sum(bool(e['key']) for e in changes)}，旧版副本 {sum(not e['key'] for e in changes)}，跳过 {len(skipped)}"
+        )
     return 0

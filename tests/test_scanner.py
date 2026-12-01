@@ -9,9 +9,13 @@ DUE1 = "2026-06-30T15:59:00.000Z"
 
 def _course(cid, active=True):
     return Course(
-        id=cid, code=f"C{cid}", name="X", term_id="_t1",
+        id=cid,
+        code=f"C{cid}",
+        name="X",
+        term_id="_t1",
         role="Student" if active else "Instructor",
-        availability="Yes" if active else "No", ultra_status="Classic",
+        availability="Yes" if active else "No",
+        ultra_status="Classic",
     )
 
 
@@ -158,8 +162,13 @@ def test_browse_snapshots_across_partial_scans(tmp_path):
         {"c": [Column("hw", "长作业", "2026-06-30T16:00:00Z"), Column("draft", "草稿", None)]},
         {"c": {"hw": ColumnStatus("Graded", 0)}},
         {"c": [Announcement("a", "通知", NOW, body)]},
-        contents={"c": [([], Content("folder", "课件", "folder", True)),
-                        (["课件"], doc), ([], Content("other", "课件", "folder", True))]},
+        contents={
+            "c": [
+                ([], Content("folder", "课件", "folder", True)),
+                (["课件"], doc),
+                ([], Content("other", "课件", "folder", True)),
+            ]
+        },
     )
     scan(client, store, UID, now=NOW)
     store.close()

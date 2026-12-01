@@ -16,9 +16,7 @@ def test_missing_credentials_do_not_open_store(tmp_path, monkeypatch):
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path / "data"))
     store_type = Mock()
     monkeypatch.setattr(cli, "Store", store_type)
-    monkeypatch.setattr(
-        cli, "load_credentials", Mock(side_effect=CredentialError("未找到凭据"))
-    )
+    monkeypatch.setattr(cli, "load_credentials", Mock(side_effect=CredentialError("未找到凭据")))
     with pytest.raises(CredentialError):
         with cli._authed():
             pytest.fail("authentication unexpectedly succeeded")
@@ -69,16 +67,23 @@ def test_authed_connection_failure_does_not_attempt_adfs_login(cached_auth, monk
     assert transport.export_cookies() == COOKIE
 
 
-@pytest.mark.parametrize("status,content_type,body", [
-    (503, "text/html", "Service unavailable"),
-    (403, "text/html", "Access denied"),
-    (200, "text/html", "Unexpected maintenance page"),
-    (200, "application/json", '{"error":"unavailable"}'),
-    (200, "application/json", "null"),
-])
-def test_authed_unusable_identity_response_does_not_relogin(cached_auth, status, content_type, body):
+@pytest.mark.parametrize(
+    "status,content_type,body",
+    [
+        (503, "text/html", "Service unavailable"),
+        (403, "text/html", "Access denied"),
+        (200, "text/html", "Unexpected maintenance page"),
+        (200, "application/json", '{"error":"unavailable"}'),
+        (200, "application/json", "null"),
+    ],
+)
+def test_authed_unusable_identity_response_does_not_relogin(
+    cached_auth, status, content_type, body
+):
     transport, _, login = cached_auth
-    transport.routes[("GET", ME_URL)] = Response(status, {"Content-Type": content_type}, body, ME_URL)
+    transport.routes[("GET", ME_URL)] = Response(
+        status, {"Content-Type": content_type}, body, ME_URL
+    )
 
     with pytest.raises(TransportError):
         with cli._authed():
@@ -100,7 +105,10 @@ def test_authed_explicit_401_refreshes_cached_session(cached_auth):
 def test_authed_valid_identity_keeps_cached_session(cached_auth):
     transport, _, login = cached_auth
     transport.routes[("GET", ME_URL)] = Response(
-        200, {"Content-Type": "application/json"}, '{"id":"_100_1","userName":"test"}', ME_URL,
+        200,
+        {"Content-Type": "application/json"},
+        '{"id":"_100_1","userName":"test"}',
+        ME_URL,
     )
 
     with cli._authed():
@@ -108,12 +116,18 @@ def test_authed_valid_identity_keeps_cached_session(cached_auth):
         login.assert_not_called()
 
 
-@pytest.mark.parametrize("command, failure", [
-    (["tasks"], None), (["find", "slides"], "query"),
-    (["files", "pull", "missing"], "selection"), (["files", "pull", "1"], "download"),
-])
+@pytest.mark.parametrize(
+    "command, failure",
+    [
+        (["tasks"], None),
+        (["find", "slides"], "query"),
+        (["files", "pull", "missing"], "selection"),
+        (["files", "pull", "1"], "download"),
+    ],
+)
 def test_command_closes_store(tmp_path, monkeypatch, command, failure):
     from types import SimpleNamespace
+
     store = Mock()
     store.actionable_tasks.return_value = []
     store.search_downloads.side_effect = RuntimeError("query")
@@ -134,8 +148,9 @@ def test_mid_request_refresh_obeys_circuit(cached_auth):
     from bbsync.errors import AuthCircuitOpenError
 
     transport, _, login = cached_auth
-    transport.routes[("GET", ME_URL)] = Response(200, {"Content-Type": "application/json"},
-                                                '{"id":"user"}', ME_URL)
+    transport.routes[("GET", ME_URL)] = Response(
+        200, {"Content-Type": "application/json"}, '{"id":"user"}', ME_URL
+    )
     with cli._authed() as (client, store, _):
         client.get_me()
         transport.routes[("GET", ME_URL)] = Response(401, {}, "", ME_URL)

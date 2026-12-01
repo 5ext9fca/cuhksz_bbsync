@@ -27,7 +27,7 @@
         document.documentElement.dataset.theme = theme;
       })();
     </script>
-    <link rel="stylesheet" href="/static/dashboard.css">
+    <link rel="stylesheet" href="/static/dashboard.css" />
   </head>
   <body>
     <a class="skip" href="#main">跳到任务清单</a>
@@ -113,10 +113,38 @@
       </header>
       <main id="main" tabindex="-1">
         <nav id="viewNav" class="browse-tools" aria-label="看板页面">
-          <button type="button" data-browse="view" data-value="tasks" aria-pressed="true">课程任务</button>
-          <button type="button" data-browse="view" data-value="courses" aria-pressed="false">课程</button>
-          <button type="button" data-browse="view" data-value="announcements" aria-pressed="false">公告</button>
-          <button type="button" data-browse="view" data-value="schedule" aria-pressed="false">日程</button>
+          <button
+            type="button"
+            data-browse="view"
+            data-value="tasks"
+            aria-pressed="true"
+          >
+            课程任务
+          </button>
+          <button
+            type="button"
+            data-browse="view"
+            data-value="courses"
+            aria-pressed="false"
+          >
+            课程
+          </button>
+          <button
+            type="button"
+            data-browse="view"
+            data-value="announcements"
+            aria-pressed="false"
+          >
+            公告
+          </button>
+          <button
+            type="button"
+            data-browse="view"
+            data-value="schedule"
+            aria-pressed="false"
+          >
+            日程
+          </button>
         </nav>
         <div class="notice" id="notice" role="alert" hidden>
           <span class="notice-text" id="noticeText"></span
@@ -133,53 +161,55 @@
         </section>
         <section id="browsePanel" hidden></section>
         <div id="taskView">
-        <section class="hero" aria-labelledby="pageTitle">
-          <div>
-            <p class="eyebrow">CUHK-SZ / BLACKBOARD</p>
-            <h1 id="pageTitle">课程任务</h1>
-            <p class="intro">作业、截止时间与批改进度，一目了然。</p>
-          </div>
-          <dl class="metrics" id="metrics" aria-label="任务统计">
-            <div class="metric">
-              <dt>待完成</dt>
-              <dd>—</dd>
+          <section class="hero" aria-labelledby="pageTitle">
+            <div>
+              <p class="eyebrow">CUHK-SZ / BLACKBOARD</p>
+              <h1 id="pageTitle">课程任务</h1>
+              <p class="intro">作业、截止时间与批改进度，一目了然。</p>
             </div>
-            <div class="metric">
-              <dt>待批改</dt>
-              <dd>—</dd>
+            <dl class="metrics" id="metrics" aria-label="任务统计">
+              <div class="metric">
+                <dt>待完成</dt>
+                <dd>—</dd>
+              </div>
+              <div class="metric">
+                <dt>待批改</dt>
+                <dd>—</dd>
+              </div>
+              <div class="metric">
+                <dt>已完成</dt>
+                <dd>—</dd>
+              </div>
+            </dl>
+          </section>
+          <aside
+            class="deadline"
+            id="deadline"
+            aria-label="下一项截止"
+            hidden
+          ></aside>
+          <section id="board" aria-label="作业清单" aria-busy="true">
+            <div class="section-heading"><h2>正在载入清单</h2></div>
+            <div class="list" aria-hidden="true">
+              <div class="skeleton">
+                <span class="skeleton-circle"></span>
+                <div class="skeleton-lines"></div>
+              </div>
+              <div class="skeleton">
+                <span class="skeleton-circle"></span>
+                <div class="skeleton-lines"></div>
+              </div>
+              <div class="skeleton">
+                <span class="skeleton-circle"></span>
+                <div class="skeleton-lines"></div>
+              </div>
             </div>
-            <div class="metric">
-              <dt>已完成</dt>
-              <dd>—</dd>
-            </div>
-          </dl>
-        </section>
-        <aside
-          class="deadline"
-          id="deadline"
-          aria-label="下一项截止"
-          hidden
-        ></aside>
-        <section id="board" aria-label="作业清单" aria-busy="true">
-          <div class="section-heading"><h2>正在载入清单</h2></div>
-          <div class="list" aria-hidden="true">
-            <div class="skeleton">
-              <span class="skeleton-circle"></span>
-              <div class="skeleton-lines"></div>
-            </div>
-            <div class="skeleton">
-              <span class="skeleton-circle"></span>
-              <div class="skeleton-lines"></div>
-            </div>
-            <div class="skeleton">
-              <span class="skeleton-circle"></span>
-              <div class="skeleton-lines"></div>
-            </div>
-          </div>
-        </section>
+          </section>
         </div>
         <section aria-labelledby="downloadTitle" class="downloads">
-          <div class="section-heading"><h2 id="downloadTitle">下载队列</h2></div>
+          <div class="section-heading">
+            <h2 id="downloadTitle">下载队列</h2>
+          </div>
           <div id="downloadRows">正在读取下载队列…</div>
           <small id="downloadError" role="status"></small>
         </section>

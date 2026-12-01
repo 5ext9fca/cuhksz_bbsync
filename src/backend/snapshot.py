@@ -1,4 +1,5 @@
 """Local configuration snapshots."""
+
 from __future__ import annotations
 
 import json
@@ -15,9 +16,15 @@ from .locking import lock
 
 def course_name(name):
     parts = name.split("/")
-    return (len(parts) == 2 and parts[0] == "courses" and parts[1].endswith(".toml")
-            and len(parts[1]) > 5 and "\\" not in name and not PureWindowsPath(parts[1]).drive
-            and (os.name != "nt" or ":" not in parts[1]))
+    return (
+        len(parts) == 2
+        and parts[0] == "courses"
+        and parts[1].endswith(".toml")
+        and len(parts[1]) > 5
+        and "\\" not in name
+        and not PureWindowsPath(parts[1]).drive
+        and (os.name != "nt" or ":" not in parts[1])
+    )
 
 
 def confirm(args):
@@ -39,8 +46,10 @@ def export_snapshot(root, dest, args):
     files = [p for p in files if p.is_file()]
     if not files:
         raise ValueError("没有可导出的配置文件")
-    if dest.is_symlink() or (dest.resolve().is_relative_to(root.resolve())
-                             and (dest.parent.resolve() != root.resolve() or dest.suffix.lower() != ".zip")):
+    if dest.is_symlink() or (
+        dest.resolve().is_relative_to(root.resolve())
+        and (dest.parent.resolve() != root.resolve() or dest.suffix.lower() != ".zip")
+    ):
         raise ValueError("请选择独立的快照文件路径")
     if dest.exists():
         confirm(args)
@@ -59,7 +68,11 @@ def stage(archive, directory):
     if len(set(n.casefold() for n in names)) != len(names):
         raise ValueError("快照中有重名文件")
     manifest = json.loads(archive.read("manifest.json")) if "manifest.json" in names else {}
-    if not isinstance(manifest, dict) or type(manifest.get("version")) is not int or manifest["version"] != 1:
+    if (
+        not isinstance(manifest, dict)
+        or type(manifest.get("version")) is not int
+        or manifest["version"] != 1
+    ):
         raise ValueError("快照版本无效")
     files = []
     for entry in archive.infolist():
@@ -97,8 +110,10 @@ def import_snapshot(root, source, args):
             target = root / name
             if target.parent.is_symlink() or target.is_symlink():
                 raise ValueError(f"目标包含符号链接 {name}")
-            if course_name(name) and any(p.name != target.name and p.name.casefold() == target.name.casefold()
-                                         for p in target.parent.glob("*")):
+            if course_name(name) and any(
+                p.name != target.name and p.name.casefold() == target.name.casefold()
+                for p in target.parent.glob("*")
+            ):
                 raise ValueError(f"目标存在大小写冲突 {name}")
             if target.exists():
                 data = target.read_bytes()

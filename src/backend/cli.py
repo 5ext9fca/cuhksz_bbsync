@@ -1,21 +1,21 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import closing, contextmanager
 import getpass
 import sys
+from contextlib import closing, contextmanager
 from datetime import timedelta
 from pathlib import Path
 
-from .auth import login as adfs_login
 from . import sync
-from .outcome import render_run
-from .logging_setup import redact
+from .auth import login as adfs_login
 from .bbclient import BbClient
 from .config import DEFAULT_CONFIG_TOML, AppPaths, load_config
-from .session import invalidate_session
+from .logging_setup import redact
+from .outcome import render_run
 from .platform import default_download_dir, is_windows
 from .secrets import Credentials, load_credentials, store_credentials
+from .session import invalidate_session
 from .store import Store, now_utc, parse_utc
 from .transport import Transport
 
@@ -61,6 +61,7 @@ def run_whoami(transport: Transport, creds: Credentials, login_fn=adfs_login) ->
 
 def run_scan(client, store, notifier, **kwargs) -> str:
     from .outcome import render_scan
+
     return render_scan(sync._scan_report(client, store, notifier, **kwargs))
 
 
@@ -155,15 +156,16 @@ def cmd_setup(args) -> int:
         reset_local_auth(AppPaths())
     except Exception as exc:
         raise RuntimeError(
-            f"凭据已保存，但旧登录状态重置失败：{exc}；"
-            "请检查本机数据目录后重新运行 bbsync setup。"
+            f"凭据已保存，但旧登录状态重置失败：{exc}；请检查本机数据目录后重新运行 bbsync setup。"
         ) from exc
     if interactive:
         print("凭据已保存，正在验证登录。")
         try:
             cmd_whoami(args)
         except Exception as exc:
-            raise RuntimeError(f"验证失败：{exc}。可用 bbsync whoami 重试或 bbsync setup 更换账号。") from exc
+            raise RuntimeError(
+                f"验证失败：{exc}。可用 bbsync whoami 重试或 bbsync setup 更换账号。"
+            ) from exc
         if input("立即同步并打开看板？[Y/n] ").strip().lower() in ("", "y", "yes"):
             result = main(["sync"])
             if result not in (0, 3):
@@ -201,7 +203,9 @@ def cmd_config(_args) -> int:
     cfg = load_config(paths.config_path)
     print(f"配置文件：{paths.config_path}")
     print(f"  include(白名单)={cfg.scan.include}  exclude(黑名单)={cfg.scan.exclude}")
-    print(f"  归档逾期周数={cfg.scan.archive_overdue_weeks}  下载目录={cfg.download.dest}  端口={cfg.dashboard.port}")
+    print(
+        f"  归档逾期周数={cfg.scan.archive_overdue_weeks}  下载目录={cfg.download.dest}  端口={cfg.dashboard.port}"
+    )
     return 0
 
 
@@ -327,6 +331,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="bbsync")
     sub = p.add_subparsers(dest="cmd", required=True)
     from .filenames import repair
+
     names = sub.add_parser("repair-filenames", help="预览或修复下载文件名及本地映射")
     names.add_argument("--apply", action="store_true", help="备份并执行迁移")
     names.set_defaults(fn=repair)
@@ -339,7 +344,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_setup.add_argument("--stdin", action="store_true", help="从 stdin 读两行(账号/密码)，非交互")
     p_setup.set_defaults(fn=cmd_setup)
     sub.add_parser("whoami", help="登录并打印身份与课程数").set_defaults(fn=cmd_whoami)
-    sub.add_parser("scan", help="扫描 BB，检测新作业/改期/公告/出分并通知").set_defaults(fn=cmd_scan)
+    sub.add_parser("scan", help="扫描 BB，检测新作业/改期/公告/出分并通知").set_defaults(
+        fn=cmd_scan
+    )
     sub.add_parser("tasks", help="列出可跟踪作业(任务键 + ○/✓)").set_defaults(fn=cmd_tasks)
     sub.add_parser("pending", help="查看已提交但未出分的作业").set_defaults(fn=cmd_pending)
     p_done = sub.add_parser("done", help="按任务键标记为已完成")
@@ -352,7 +359,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_dash.add_argument("--port", type=int, help="端口(默认 8765)")
     p_dash.set_defaults(fn=cmd_dashboard)
     sub.add_parser("courses", help="列出在读课程(编号)").set_defaults(fn=cmd_courses)
-    files = sub.add_parser("files", help="下载或整理课件").add_subparsers(dest="action", required=True)
+    files = sub.add_parser("files", help="下载或整理课件").add_subparsers(
+        dest="action", required=True
+    )
     p_dl = files.add_parser("pull", help="增量镜像某课程的全部课件")
     p_dl.add_argument("ref", help="课程编号(见 bbsync courses)或课程代码子串")
     p_dl.add_argument("--dest", help=f"下载目录(默认 {DEFAULT_DEST})")
@@ -361,10 +370,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_find.add_argument("kw", help="文件名/路径/课程 关键词")
     p_find.set_defaults(fn=cmd_find)
     from .snapshot import run_snapshot
+
     config = sub.add_parser("config", help="查看配置或管理配置快照")
     config.set_defaults(fn=cmd_config)
     actions = config.add_subparsers(dest="action")
     from .local_layout import run_layout
+
     for action, description in (("preview", "预览课件整理"), ("apply", "离线整理本地课件")):
         command = files.add_parser(action, help=description)
         command.add_argument("course", nargs="?", help="本地课程代码")
@@ -394,9 +405,11 @@ def main(argv=None) -> int:
     try:
         if getattr(args, "home", None):
             import os
+
             os.environ["BBSYNC_HOME"] = args.home
         if args.cmd == "repair-filenames":
             from .locking import lock
+
             with lock(AppPaths(), "work"):
                 return args.fn(args)
         return args.fn(args)

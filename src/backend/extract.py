@@ -1,4 +1,5 @@
 """重要公告关键词识别。"""
+
 from __future__ import annotations
 
 import re

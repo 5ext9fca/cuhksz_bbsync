@@ -3,11 +3,11 @@ from pathlib import Path
 import pytest
 
 from bbsync.cli import format_courses
-from bbsync.sync import pick_course
 from bbsync.config import load_course_layout
 from bbsync.downloader import mirror
 from bbsync.models import Attachment, Content, Course
 from bbsync.store import Store
+from bbsync.sync import pick_course
 
 NOW = "2026-06-28T00:00:00.000Z"
 
@@ -39,7 +39,9 @@ def test_pick_course_by_index_and_code():
 
 class DLClient:
     def walk_contents(self, cid):
-        return iter([(["Content"], Content("_d1", "Slides", "resource/x-bb-document", modified="m"))])
+        return iter(
+            [(["Content"], Content("_d1", "Slides", "resource/x-bb-document", modified="m"))]
+        )
 
     def list_attachments(self, cid, content_id):
         return [Attachment("_a1", "slides1.pdf")]
@@ -75,14 +77,17 @@ def test_course_layout_reorganizes_existing_download(tmp_path, monkeypatch):
     old = dest / "MAT3007_Opt/Content/slides1.pdf"
     root = tmp_path / "mapped"
     config = courses / "mat3007.toml"
-    config.write_text(f'root = "{root.as_posix()}"\n' + """
+    config.write_text(
+        f'root = "{root.as_posix()}"\n'
+        + """
 [[rules]]
 filename_contains = "SLIDES"
 directory = "Lectures"
 [[rules]]
 filename_contains = "slides"
 directory = "Other"
-""")
+"""
+    )
     lectures = root / "Lectures"
     lectures.mkdir(parents=True)
     conflict = lectures / "slides1.pdf"
@@ -90,6 +95,7 @@ directory = "Other"
     with monkeypatch.context() as m:
         m.setattr(client, "download_attachment", lambda *_: pytest.fail("unexpected download"))
         with m.context() as failure:
+
             def copy_error(*args):
                 raise OSError("disk full")
 
@@ -165,14 +171,21 @@ directory = 'Other'
     assert (tmp_path / "MAT3007/Labs/Lab1/slides1.pdf").read_bytes() == b"x"
 
 
-@pytest.mark.parametrize("pattern,folder", [
-    ("(", "Lab"), ("Lab", "{missing}"), ("Lab", "{unclosed"),
-    ("Lab", "../outside"),
-])
+@pytest.mark.parametrize(
+    "pattern,folder",
+    [
+        ("(", "Lab"),
+        ("Lab", "{missing}"),
+        ("Lab", "{unclosed"),
+        ("Lab", "../outside"),
+    ],
+)
 def test_invalid_regex_rule(tmp_path, pattern, folder):
     from bbsync.config import load_course_layout
 
-    (tmp_path / "X.toml").write_text(f"[[rules]]\nfilename_regex = '{pattern}'\ndirectory = '{folder}'")
+    (tmp_path / "X.toml").write_text(
+        f"[[rules]]\nfilename_regex = '{pattern}'\ndirectory = '{folder}'"
+    )
     with pytest.raises(ValueError, match=r"X.toml: rules\[1\]"):
         load_course_layout(tmp_path, "X")
 
@@ -180,7 +193,9 @@ def test_invalid_regex_rule(tmp_path, pattern, folder):
 def test_regex_capture_cannot_inject_path(tmp_path):
     from bbsync.config import load_course_layout
 
-    (tmp_path / "X.toml").write_text("[[rules]]\nfilename_regex = '(?P<name>.+)'\ndirectory = '{name}'")
+    (tmp_path / "X.toml").write_text(
+        "[[rules]]\nfilename_regex = '(?P<name>.+)'\ndirectory = '{name}'"
+    )
     layout = load_course_layout(tmp_path, "X")
     with pytest.raises(ValueError, match="directory"):
         layout.match_directory("../outside")
@@ -233,9 +248,13 @@ def test_archive_remote_update_and_missing_source(archive_course, monkeypatch):
     root, _, client, sync = archive_course
     old = root / "Content/slides1.pdf"
     old.write_bytes(b"previous version")
-    monkeypatch.setattr(client, "walk_contents", lambda _: iter([
-        (["Content"], Content("_d1", "Slides", "resource/x-bb-document", modified="new"))
-    ]))
+    monkeypatch.setattr(
+        client,
+        "walk_contents",
+        lambda _: iter(
+            [(["Content"], Content("_d1", "Slides", "resource/x-bb-document", modified="new"))]
+        ),
+    )
     assert sync("Lectures").archived == 1
     assert (root / "archive/Content/slides1.pdf").read_bytes() == b"previous version"
     current = root / "Lectures/slides1.pdf"
@@ -248,8 +267,10 @@ def test_archive_remote_update_and_missing_source(archive_course, monkeypatch):
 @pytest.mark.parametrize("interruption", ["before_move", "before_commit"])
 def test_archive_recovers_once(archive_course, monkeypatch, interruption):
     root, store, _, sync = archive_course
+
     def fail(*args):
         raise OSError("archive interrupted")
+
     with monkeypatch.context() as m:
         if interruption == "before_move":
             m.setattr("bbsync.files.execute.finish_archive", fail)
@@ -291,8 +312,10 @@ def test_explicit_dest_preserves_source_even_within_root(archive_course):
 
 def test_failed_local_copy_keeps_original_mapping(archive_course, monkeypatch):
     root, store, _, sync = archive_course
+
     def fail(*args):
         raise OSError("disk full")
+
     with monkeypatch.context() as m:
         m.setattr("bbsync.files.execute.shutil.copy2", fail)
         assert sync("Lectures").failed == 1
@@ -331,12 +354,16 @@ def test_cross_device_archive_recovers_after_copy(archive_course, monkeypatch):
     assert list(archived.parent.iterdir()) == [archived]
 
 
-def test_pending_archive_recovers_under_original_root_after_config_change(archive_course, monkeypatch):
+def test_pending_archive_recovers_under_original_root_after_config_change(
+    archive_course, monkeypatch
+):
     from bbsync.config import AppPaths
 
     root, store, client, sync = archive_course
+
     def interrupt(*args):
         raise OSError("archive interrupted")
+
     with monkeypatch.context() as patch:
         patch.setattr("bbsync.files.execute.finish_archive", interrupt)
         assert sync("Lectures").failed == 1

@@ -14,7 +14,8 @@ def open_dashboard(paths, port=None):
     if port is None:
         port = load_config(paths.config_path).dashboard.port
     job = ScanJob(
-        [sys.executable, "-m", "bbsync.cli", "scan"], now_fn=now_utc,
+        [sys.executable, "-m", "bbsync.cli", "scan"],
+        now_fn=now_utc,
         env={**os.environ, "BBSYNC_HOME": str(paths.root), "PYTHONIOENCODING": "utf-8"},
     )
     state = DashboardState(lambda: Store(paths.db_path), now_fn=now_utc, scan_job=job, paths=paths)
@@ -63,10 +64,15 @@ def discover_or_start(paths, port=None):
                 except BaseException:
                     server.server_close()
                     raise
+
                 def unpublish():
                     try:
                         with lock(paths, "dashboard"):
-                            if record.exists() and json.loads(record.read_text(encoding="utf-8")) == server.instance_id:
+                            if (
+                                record.exists()
+                                and json.loads(record.read_text(encoding="utf-8"))
+                                == server.instance_id
+                            ):
                                 record.unlink()
                     except (Busy, FileNotFoundError, ValueError):
                         pass  # Discovery validates and removes stale records on the next lookup.

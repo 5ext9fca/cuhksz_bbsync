@@ -1,4 +1,5 @@
 """Observed Blackboard facts and the events derived from them."""
+
 from dataclasses import dataclass, field
 
 from .models import Announcement, Column, ColumnStatus, Content
@@ -12,11 +13,19 @@ class Assignment:
 
     @property
     def trackable(self):
-        return self.column.score_possible != 0 and self.column.due_utc is not None and not self.grade.is_done
+        return (
+            self.column.score_possible != 0
+            and self.column.due_utc is not None
+            and not self.grade.is_done
+        )
 
     @property
     def pending(self):
-        return self.column.score_possible != 0 and self.grade.status == "NeedsGrading" and not self.grade.is_graded
+        return (
+            self.column.score_possible != 0
+            and self.grade.status == "NeedsGrading"
+            and not self.grade.is_graded
+        )
 
 
 @dataclass(frozen=True)

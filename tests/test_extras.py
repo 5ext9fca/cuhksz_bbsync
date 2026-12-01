@@ -23,9 +23,12 @@ def test_announcement_important_detection():
 
 def test_diff_marks_important_announcement():
     s = Store(":memory:")
-    anns = [Announcement("_a1", "Midterm Exam Announcement", "2026-06-26T00:00:00Z", "期中考试安排")]
-    ch = diff_announcements(s.known_entities("_c1", "announcement"), anns,
-                            cid="_c1", suppress=False)
+    anns = [
+        Announcement("_a1", "Midterm Exam Announcement", "2026-06-26T00:00:00Z", "期中考试安排")
+    ]
+    ch = diff_announcements(
+        s.known_entities("_c1", "announcement"), anns, cid="_c1", suppress=False
+    )
     for c in ch:
         s.apply_change(c, NOW, "_c1", 1)
     ev = s.claim_pending_events(NOW)[0]
@@ -35,14 +38,21 @@ def test_diff_marks_important_announcement():
 # ---------- 课程归档 ----------
 class _DLClient:
     def walk_contents(self, cid):
-        return iter([
-            (["Past exam papers"], Content("_d1", "Midterm25", "resource/x-bb-document", modified="m")),
-            (["Content"], Content("_d2", "Slides 1", "resource/x-bb-document", modified="m")),
-        ])
+        return iter(
+            [
+                (
+                    ["Past exam papers"],
+                    Content("_d1", "Midterm25", "resource/x-bb-document", modified="m"),
+                ),
+                (["Content"], Content("_d2", "Slides 1", "resource/x-bb-document", modified="m")),
+            ]
+        )
 
     def list_attachments(self, cid, content_id):
-        return {"_d1": [Attachment("_a1", "Midterm_Solution.pdf")],
-                "_d2": [Attachment("_a2", "slides1.pdf")]}[content_id]
+        return {
+            "_d1": [Attachment("_a1", "Midterm_Solution.pdf")],
+            "_d2": [Attachment("_a2", "slides1.pdf")],
+        }[content_id]
 
     def download_attachment(self, cid, content_id, att_id, path, *, progress=None):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -50,18 +60,26 @@ class _DLClient:
         return 1
 
 
-@pytest.mark.parametrize("rules,expected", [
-    (None, "Past exam papers"),
-    ([("quiz", "Quizzes")], "Past exam papers"),
-    ([("midterm", "_exams")], "_exams"),
-])
+@pytest.mark.parametrize(
+    "rules,expected",
+    [
+        (None, "Past exam papers"),
+        ([("quiz", "Quizzes")], "Past exam papers"),
+        ([("midterm", "_exams")], "_exams"),
+    ],
+)
 def test_archive_uses_course_rules_or_blackboard_folder(tmp_path, rules, expected):
-    layout = CourseLayout(None, [ContainsRule(text, Path(path)) for text, path in rules]) if rules is not None else None
+    layout = (
+        CourseLayout(None, [ContainsRule(text, Path(path)) for text, path in rules])
+        if rules is not None
+        else None
+    )
     res = mirror(_DLClient(), Store(":memory:"), COURSE, tmp_path, now=NOW, layout=layout)
     base = tmp_path / "MAT3007_Opt"
     assert res.downloaded == 2
     assert set(base.rglob("*.pdf")) == {
-        base / expected / "Midterm_Solution.pdf", base / "Content" / "slides1.pdf",
+        base / expected / "Midterm_Solution.pdf",
+        base / "Content" / "slides1.pdf",
     }
 
 
@@ -82,8 +100,11 @@ def test_grading_backlog_and_summary():
 
     # 一个已交(NeedsGrading)且截止已过很久的作业
     for ch in diff_columns(
-        {}, [Column("_h1", "HW1", "2026-05-01T15:59:00.000Z")],
-        {"_h1": ColumnStatus("NeedsGrading")}, cid="_c", suppress=False,
+        {},
+        [Column("_h1", "HW1", "2026-05-01T15:59:00.000Z")],
+        {"_h1": ColumnStatus("NeedsGrading")},
+        cid="_c",
+        suppress=False,
     ):
         s.apply_change(ch, NOW, "_c", 1)
     backlog = s.grading_backlog(NOW, days=14)
@@ -99,8 +120,11 @@ def test_submitted_ungraded_and_format():
 
     s = Store(":memory:")
     for ch in diff_columns(
-        {}, [Column("_h1", "HW2", "2026-05-01T15:59:00.000Z")],
-        {"_h1": ColumnStatus("NeedsGrading")}, cid="_c", suppress=False,
+        {},
+        [Column("_h1", "HW2", "2026-05-01T15:59:00.000Z")],
+        {"_h1": ColumnStatus("NeedsGrading")},
+        cid="_c",
+        suppress=False,
         course_code="MAT3007:Optimization_L01",
     ):
         s.apply_change(ch, NOW, "_c", 1)
@@ -120,8 +144,10 @@ def test_submitted_ungraded_excludes_scored_and_zero_point():
     s = Store(":memory:")
     DUE = "2026-05-01T15:59:00.000Z"
     cols = [
-        Column("_h1", "真待批改", DUE, score_possible=100),       # NeedsGrading + 无分 → 真待批改
-        Column("_h2", "已批改但状态怪", DUE, score_possible=100),  # NeedsGrading + 有分 → 实为已批改
+        Column("_h1", "真待批改", DUE, score_possible=100),  # NeedsGrading + 无分 → 真待批改
+        Column(
+            "_h2", "已批改但状态怪", DUE, score_possible=100
+        ),  # NeedsGrading + 有分 → 实为已批改
         Column("_h3", "Course Schedule Dates", DUE, score_possible=0),  # 0 分占位列 → 非作业
     ]
     statuses = {
@@ -156,8 +182,20 @@ def test_tasks_expose_content_id_for_jump():
 
     s = Store(":memory:")
     cols = [
-        Column("_t1", "待完成HW", "2026-07-10T15:59:00.000Z", content_id="_618329_1", score_possible=100),
-        Column("_p1", "待批改HW", "2026-05-01T15:59:00.000Z", content_id="_638685_1", score_possible=100),
+        Column(
+            "_t1",
+            "待完成HW",
+            "2026-07-10T15:59:00.000Z",
+            content_id="_618329_1",
+            score_possible=100,
+        ),
+        Column(
+            "_p1",
+            "待批改HW",
+            "2026-05-01T15:59:00.000Z",
+            content_id="_638685_1",
+            score_possible=100,
+        ),
     ]
     statuses = {"_t1": ColumnStatus("None"), "_p1": ColumnStatus("NeedsGrading", None)}
     for ch in diff_columns({}, cols, statuses, cid="_c", suppress=False):
@@ -172,10 +210,14 @@ def test_grading_backlog_excludes_scored():
 
     s = Store(":memory:")
     DUE = "2026-05-01T15:59:00.000Z"
-    cols = [Column("_h1", "有分", DUE, score_possible=100),
-            Column("_h2", "无分", DUE, score_possible=100)]
-    statuses = {"_h1": ColumnStatus("NeedsGrading", 90.0),
-                "_h2": ColumnStatus("NeedsGrading", None)}
+    cols = [
+        Column("_h1", "有分", DUE, score_possible=100),
+        Column("_h2", "无分", DUE, score_possible=100),
+    ]
+    statuses = {
+        "_h1": ColumnStatus("NeedsGrading", 90.0),
+        "_h2": ColumnStatus("NeedsGrading", None),
+    }
     for ch in diff_columns({}, cols, statuses, cid="_c", suppress=False):
         s.apply_change(ch, NOW, "_c", 1)
     assert [b["name"] for b in s.grading_backlog(NOW, days=14)] == ["无分"]

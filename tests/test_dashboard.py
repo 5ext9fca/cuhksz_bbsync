@@ -18,8 +18,11 @@ def _seed_db(db):
     s = Store(db)
     s.establish_baseline("_c", "columns", NOW)
     for ch in diff_columns(
-        {}, [Column("_h1", "HW1", "2026-07-10T15:59:00.000Z")],
-        {"_h1": ColumnStatus("None")}, cid="_c", suppress=False,
+        {},
+        [Column("_h1", "HW1", "2026-07-10T15:59:00.000Z")],
+        {"_h1": ColumnStatus("None")},
+        cid="_c",
+        suppress=False,
     ):
         s.apply_change(ch, NOW, "_c", 1)
     s.close()
@@ -39,7 +42,9 @@ def test_dashboard_http_get_and_toggle(tmp_path):
         ek = d["tasks"][0]["entity_key"]
         assert "online_report" not in d and "scan" not in d
         for endpoint, payload, status in (
-            ("done", b"{", 400), ("done", b"[]", 400), ("hide", b"{}", 400),
+            ("done", b"{", 400),
+            ("done", b"[]", 400),
+            ("hide", b"{}", 400),
             ("done", json.dumps({"entity_key": ek, "done": "false"}).encode(), 400),
             ("hide", b'{"entity_key":"unknown","hidden":true}', 404),
         ):

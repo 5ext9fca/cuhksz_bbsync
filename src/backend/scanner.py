@@ -4,6 +4,7 @@
 维度(columns/announcements/contents)独立 try/except：失败记 failure 并跳过该维度的
 diff/基线/通知(不污染)；某维度完整成功且基线未建 → 只写快照并建立基线(冷启动静默)。
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -112,8 +113,11 @@ def scan(
         # ---- 阶段二：串行 diff + 写库(保证不变量) ----
         store.save_roster(courses, scan_id)
         for b in bundles:
-            for dimension, data in (("columns", b.columns), ("announcements", b.announcements),
-                                    ("contents", b.contents)):
+            for dimension, data in (
+                ("columns", b.columns),
+                ("announcements", b.announcements),
+                ("contents", b.contents),
+            ):
                 if isinstance(data, _Failed):
                     store.record_issue(scan_id, b.course.id, dimension, data.message)
                     result = DimensionResult(b.course.ref, dimension, "failed", data.message)
@@ -140,8 +144,7 @@ def _apply(store, course, dimension, data, scan_id, now):
     options = dict(cid=cid, suppress=not store.baseline_established(cid, dimension))
     if dimension == "columns":
         columns, statuses = data
-        changes = diff_columns(known, columns, statuses, course_code=course.course_id,
-                               **options)
+        changes = diff_columns(known, columns, statuses, course_code=course.course_id, **options)
     elif dimension == "announcements":
         changes = diff_announcements(known, data, **options)
     else:

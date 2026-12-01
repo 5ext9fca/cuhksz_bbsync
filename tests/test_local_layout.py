@@ -3,11 +3,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from bbsync.downloader import mirror
-
 from bbsync import cli
-from bbsync.locking import lock
 from bbsync.config import AppPaths
+from bbsync.downloader import mirror
+from bbsync.locking import lock
 from bbsync.store import Store
 
 
@@ -17,7 +16,9 @@ def test_local_layout_cli(tmp_path, monkeypatch, capsys):
     root = tmp_path / "material"
     (tmp_path / "courses").mkdir()
     config = tmp_path / "courses/CS.toml"
-    config.write_text(f"root = '{root}'\n[[rules]]\nfilename_regex='Lab(?P<n>[0-9]+)'\ndirectory='labs/{'{n}'}'\n")
+    config.write_text(
+        f"root = '{root}'\n[[rules]]\nfilename_regex='Lab(?P<n>[0-9]+)'\ndirectory='labs/{'{n}'}'\n"
+    )
     db = tmp_path / "state-v2.db"
     for index in (1, 2):
         old = root / str(index) / "Lab1.pdf"
@@ -52,7 +53,9 @@ def test_local_layout_cli(tmp_path, monkeypatch, capsys):
 def test_missing_and_legacy_are_reported(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
     (tmp_path / "courses").mkdir()
-    (tmp_path / "courses/CS.toml").write_text("[[rules]]\nfilename_contains='lab'\ndirectory='labs'")
+    (tmp_path / "courses/CS.toml").write_text(
+        "[[rules]]\nfilename_contains='lab'\ndirectory='labs'"
+    )
     old = tmp_path / "lab.pdf"
     old.touch()
     with closing(Store(tmp_path / "state-v2.db")) as store:
@@ -71,15 +74,18 @@ def test_resume_interrupted_archive(tmp_path, monkeypatch, online):
     root = tmp_path / "files"
     (tmp_path / "courses").mkdir()
     (tmp_path / "courses/CS.toml").write_text(
-        f"root='{root}'\n[[rules]]\nfilename_contains='lab'\ndirectory='labs'\n")
+        f"root='{root}'\n[[rules]]\nfilename_contains='lab'\ndirectory='labs'\n"
+    )
     root.mkdir()
     old = root / "lab.pdf"
     old.write_bytes(b"original")
     with closing(Store(tmp_path / "state-v2.db")) as store:
         store.record_download("key", "cid", str(old), "remote", 8, "t", layout_root=str(root))
         store.remember_origin("key", "CS", old.name, [])
+
     def interrupted(*_):
         raise OSError("interrupted")
+
     with monkeypatch.context() as patch:
         patch.setattr("bbsync.files.execute.finish_archive", interrupted)
         assert cli.main(["files", "apply"]) == 3
@@ -88,8 +94,14 @@ def test_resume_interrupted_archive(tmp_path, monkeypatch, online):
     (tmp_path / "courses/CS.toml").write_text(f"root='{new_root}'")
     if online:
         with closing(Store(tmp_path / "state-v2.db")) as store:
-            result = mirror(None, store, SimpleNamespace(id="cid", course_id="CS"), new_root,
-                            now="later", contents=[])
+            result = mirror(
+                None,
+                store,
+                SimpleNamespace(id="cid", course_id="CS"),
+                new_root,
+                now="later",
+                contents=[],
+            )
             assert result.archived == 1 and result.failed == 0
     else:
         assert cli.main(["files", "apply"]) == 0
@@ -103,6 +115,7 @@ def test_persisted_online_failure_and_interrupted_run(tmp_path, monkeypatch):
 
     paths = AppPaths(tmp_path)
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
+
     def unavailable():
         raise RuntimeError("登录失败")
 
@@ -123,6 +136,7 @@ def test_persisted_online_failure_and_interrupted_run(tmp_path, monkeypatch):
 
 def test_preview_preserves_profile_and_queue(tmp_path, monkeypatch):
     import sqlite3
+
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
     db = tmp_path / "state-v2.db"
     local = tmp_path / "original.pdf"
@@ -131,9 +145,11 @@ def test_preview_preserves_profile_and_queue(tmp_path, monkeypatch):
         store.record_download("k", "CS", str(local), "m", 8, "now")
         store.remember_origin("k", "CS", local.name, [])
         store.enqueue_download("CS", "waiting.pdf")
+
     def snapshot():
         with closing(sqlite3.connect(db)) as connection:
             return list(connection.iterdump())
+
     before = snapshot()
     assert cli.main(["files", "preview", "CS"]) == 0
     assert snapshot() == before

@@ -34,8 +34,10 @@ def test_repair_rechecks_pending_archive_before_replay(tmp_path):
     key = "att:slides:_123_1"
     db.execute("INSERT INTO download VALUES (?,?)", (key, str(source)))
     changes, _ = plan(db)
-    db.execute("INSERT INTO pending_archive VALUES (?,?,?,?)",
-               (key, str(source), str(tmp_path / "old"), str(tmp_path / "archive")))
+    db.execute(
+        "INSERT INTO pending_archive VALUES (?,?,?,?)",
+        (key, str(source), str(tmp_path / "old"), str(tmp_path / "archive")),
+    )
     assert not plan(db)[0]
     with pytest.raises(ValueError, match="待办归档"):
         apply_entry(db, changes[0])

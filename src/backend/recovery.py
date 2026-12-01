@@ -1,7 +1,8 @@
 """Recover interrupted online work when a reader can acquire the profile work lock."""
-from .store.attachments import ACTIVE_TRANSFERS
+
 from .locking import Busy, lock
 from .store import now_utc
+from .store.attachments import ACTIVE_TRANSFERS
 
 
 def download_queue(store, paths):

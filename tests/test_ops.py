@@ -38,7 +38,11 @@ def _course(code):
 # ---------- config ----------
 def test_load_config_defaults_when_missing(tmp_path):
     cfg = load_config(tmp_path / "nope.toml")
-    assert cfg.scan.archive_overdue_weeks == 4 and cfg.dashboard.port == 8765 and cfg.scan.include == []
+    assert (
+        cfg.scan.archive_overdue_weeks == 4
+        and cfg.dashboard.port == 8765
+        and cfg.scan.include == []
+    )
 
 
 def test_load_config_parses(tmp_path):
@@ -72,8 +76,10 @@ def test_course_filter_include_exclude(tmp_path):
 # ---------- archive ----------
 def test_archive_overdue_hides_old_undone():
     s = Store(":memory:")
-    cols = [Column("_old", "Old", "2026-01-30T15:59:00.000Z"),
-            Column("_new", "New", "2026-06-30T15:59:00.000Z")]
+    cols = [
+        Column("_old", "Old", "2026-01-30T15:59:00.000Z"),
+        Column("_new", "New", "2026-06-30T15:59:00.000Z"),
+    ]
     sts = {"_old": ColumnStatus("None"), "_new": ColumnStatus("None")}
     for ch in diff_columns({}, cols, sts, cid="_c", suppress=False):
         s.apply_change(ch, NOW, "_c", 1)

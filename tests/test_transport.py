@@ -75,8 +75,9 @@ def failing_transport(error):
     ],
 )
 @pytest.mark.parametrize("method", ["GET", "POST"])
-def test_transport_errors_preserve_safe_diagnostics_without_retry(exception_class, code,
-                                                                 expected, method):
+def test_transport_errors_preserve_safe_diagnostics_without_retry(
+    exception_class, code, expected, method
+):
     original = exception_class(
         "low-level secret: password=private-password code=authorization-secret "
         "http://proxy-user:proxy-password@proxy.test:7890/private-path?token=token-secret",
@@ -94,14 +95,31 @@ def test_transport_errors_preserve_safe_diagnostics_without_retry(exception_clas
     assert exception_class.__name__ in message
     assert f"curl {code}" in message
     for secret in (
-        "alice", "private-password", "private-path", "authorization-secret", "token-secret",
-        "fragment-secret", "proxy-user", "proxy-password", "credential-secret", "https://",
+        "alice",
+        "private-password",
+        "private-path",
+        "authorization-secret",
+        "token-secret",
+        "fragment-secret",
+        "proxy-user",
+        "proxy-password",
+        "credential-secret",
+        "https://",
     ):
         assert secret not in message
     assert caught.value.__cause__ is original
     assert transport._sess.calls == [
-        (method, SENSITIVE_URL, {"data": data, "headers": None,
-                                "allow_redirects": True, "timeout": 30.0, "proxy": None})
+        (
+            method,
+            SENSITIVE_URL,
+            {
+                "data": data,
+                "headers": None,
+                "allow_redirects": True,
+                "timeout": 30.0,
+                "proxy": None,
+            },
+        )
     ]
 
 
@@ -110,16 +128,18 @@ def test_transport_errors_preserve_safe_diagnostics_without_retry(exception_clas
     [
         ("127.0.0.1", "127.0.0.1"),
         ("127.0.0.1:7890", "127.0.0.1:7890"),
-        ("http://proxy-user:proxy-password@proxy.test:7890/private-path?token=token-secret",
-         "proxy.test:7890"),
+        (
+            "http://proxy-user:proxy-password@proxy.test:7890/private-path?token=token-secret",
+            "proxy.test:7890",
+        ),
         ("[::1]:7890", "[::1]:7890"),
     ],
 )
-def test_confirmed_proxy_connection_failure_is_identified_safely(proxy_segment,
-                                                                expected_endpoint):
+def test_confirmed_proxy_connection_failure_is_identified_safely(proxy_segment, expected_endpoint):
     original = curl_errors.ConnectionError(
         f"Failed to connect to sts.cuhk.edu.cn:443 over proxy {proxy_segment} "
-        "after 0 ms: Could not connect to server", code=7,
+        "after 0 ms: Could not connect to server",
+        code=7,
     )
     transport = failing_transport(original)
     with pytest.raises(TransportError) as caught:
@@ -130,18 +150,28 @@ def test_confirmed_proxy_connection_failure_is_identified_safely(proxy_segment,
     assert "启动或检查代理服务" in message
     assert "sts.cuhk.edu.cn:443" in message
     assert "curl 7" in message
-    assert all(secret not in message for secret in (
-        "proxy-user", "proxy-password", "private-path", "token-secret", "private-password",
-    ))
+    assert all(
+        secret not in message
+        for secret in (
+            "proxy-user",
+            "proxy-password",
+            "private-path",
+            "token-secret",
+            "private-password",
+        )
+    )
     assert caught.value.__cause__ is original
     assert len(transport._sess.calls) == 1
 
 
 def test_proxy_environment_alone_does_not_blame_proxy(monkeypatch):
     monkeypatch.setenv("https_proxy", "http://proxy-user:proxy-password@proxy.test:7890")
-    transport = failing_transport(curl_errors.ConnectionError(
-        "Failed to connect to sts.cuhk.edu.cn port 443: Could not connect to server", code=7,
-    ))
+    transport = failing_transport(
+        curl_errors.ConnectionError(
+            "Failed to connect to sts.cuhk.edu.cn port 443: Could not connect to server",
+            code=7,
+        )
+    )
     with pytest.raises(TransportError) as caught:
         transport.request("GET", SENSITIVE_URL)
     assert "无法建立网络连接" in str(caught.value)
@@ -151,10 +181,13 @@ def test_proxy_environment_alone_does_not_blame_proxy(monkeypatch):
 
 @pytest.mark.parametrize("code", [28, 56])
 def test_proxy_route_mention_does_not_misclassify_other_errors(code):
-    transport = failing_transport(curl_errors.ConnectionError(
-        "Failed to connect to sts.cuhk.edu.cn:443 over proxy 127.0.0.1 "
-        "after 0 ms: Could not connect to server", code=code,
-    ))
+    transport = failing_transport(
+        curl_errors.ConnectionError(
+            "Failed to connect to sts.cuhk.edu.cn:443 over proxy 127.0.0.1 "
+            "after 0 ms: Could not connect to server",
+            code=code,
+        )
+    )
     with pytest.raises(TransportError) as caught:
         transport.request("GET", SENSITIVE_URL)
     assert "无法连接代理" not in str(caught.value)
@@ -190,7 +223,8 @@ def test_download_connection_failure_uses_safe_diagnostic_without_retry(tmp_path
 def test_download_http_failure_does_not_expose_signed_url(tmp_path):
     transport = failing_transport(None)
     transport._sess = SimpleNamespace(
-        curl_options={}, get=lambda *args, **kwargs: SimpleNamespace(status_code=403),
+        curl_options={},
+        get=lambda *args, **kwargs: SimpleNamespace(status_code=403),
     )
     with pytest.raises(TransportError) as caught:
         transport.download_to(SENSITIVE_URL, str(tmp_path / "slides.pdf"))
@@ -207,8 +241,13 @@ class RoutingSession:
 
     def request(self, method, url, **kwargs):
         self.calls.append((method, url, kwargs, dict(self.curl_options)))
-        return SimpleNamespace(status_code=200, headers={}, text="ok", url=url,
-                               iter_content=lambda **kwargs: iter([b"lecture slides"]))
+        return SimpleNamespace(
+            status_code=200,
+            headers={},
+            text="ok",
+            url=url,
+            iter_content=lambda **kwargs: iter([b"lecture slides"]),
+        )
 
     def get(self, url, **kwargs):
         return self.request("GET", url, **kwargs)
@@ -295,19 +334,24 @@ def test_proxy_failure_does_not_replay_credential_post_on_direct_connection(monk
     assert transport._sess.curl_options[CurlOpt.PROXY] == "http://127.0.0.1:7890"
 
 
-@pytest.mark.parametrize(("headers", "chunks", "expected"), [
-    ({"Content-Length": "4"}, [b"ab", b"cd"], [(2, 4), (4, 4)]),
-    ({}, [b"a", b"b"], [(1, None), (2, None)]),
-    ({"Content-Length": "2", "Content-Encoding": "gzip"}, [b"abc"], [(3, None)]),
-    ({"Content-Length": "0"}, [], []),
-])
+@pytest.mark.parametrize(
+    ("headers", "chunks", "expected"),
+    [
+        ({"Content-Length": "4"}, [b"ab", b"cd"], [(2, 4), (4, 4)]),
+        ({}, [b"a", b"b"], [(1, None), (2, None)]),
+        ({"Content-Length": "2", "Content-Encoding": "gzip"}, [b"abc"], [(3, None)]),
+        ({"Content-Length": "0"}, [], []),
+    ],
+)
 def test_download_progress(tmp_path, headers, chunks, expected):
     transport = failing_transport(None)
-    response = SimpleNamespace(status_code=200, headers=headers,
-                               iter_content=lambda **kwargs: iter(chunks))
+    response = SimpleNamespace(
+        status_code=200, headers=headers, iter_content=lambda **kwargs: iter(chunks)
+    )
     transport._sess = SimpleNamespace(curl_options={}, get=lambda *args, **kwargs: response)
     updates = []
-    size = transport.download_to(SENSITIVE_URL, str(tmp_path / "file"),
-                                 progress=lambda n, total: updates.append((n, total)))
+    size = transport.download_to(
+        SENSITIVE_URL, str(tmp_path / "file"), progress=lambda n, total: updates.append((n, total))
+    )
     assert updates == expected
     assert size == sum(map(len, chunks))

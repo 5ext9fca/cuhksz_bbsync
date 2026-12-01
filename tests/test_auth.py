@@ -18,9 +18,7 @@ def _login_transport(final_url: str, post_body: str = "") -> FakeTransport:
             ("GET", AUTHORIZE_URL): Response(
                 200, {"Content-Type": "text/html"}, html, AUTHORIZE_URL
             ),
-            ("POST", action): Response(
-                200, {"Content-Type": "text/html"}, post_body, final_url
-            ),
+            ("POST", action): Response(200, {"Content-Type": "text/html"}, post_body, final_url),
         }
     )
 
@@ -48,9 +46,13 @@ def test_login_stuck_on_idp_raises_autherror():
 @pytest.mark.parametrize("status", [429, 503])
 def test_login_page_http_failure_does_not_submit_credentials(status):
     html = (FIX / "adfs_form.html").read_text(encoding="utf-8")
-    transport = FakeTransport({
-        ("GET", AUTHORIZE_URL): Response(status, {"Content-Type": "text/html"}, html, AUTHORIZE_URL),
-    })
+    transport = FakeTransport(
+        {
+            ("GET", AUTHORIZE_URL): Response(
+                status, {"Content-Type": "text/html"}, html, AUTHORIZE_URL
+            ),
+        }
+    )
     with pytest.raises(TransportError, match=str(status)):
         login(transport, Credentials("u", "p"))
     assert transport.calls == [("GET", AUTHORIZE_URL)]
@@ -62,7 +64,9 @@ def test_login_post_http_failure_is_neither_bad_password_nor_success(status, fin
     transport = _login_transport(f"https://{final_host}/login")
     action = "https://sts.cuhk.edu.cn/adfs/oauth2/authorize?client_id=x&response_type=code"
     transport.routes[("POST", action)] = Response(
-        status, {"Content-Type": "text/html"}, "Service unavailable, please try again later",
+        status,
+        {"Content-Type": "text/html"},
+        "Service unavailable, please try again later",
         f"https://{final_host}/login",
     )
     with pytest.raises(TransportError, match=str(status)):

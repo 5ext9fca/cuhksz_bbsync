@@ -1,6 +1,7 @@
 """本地任务清单网页：仅绑 127.0.0.1。GET / 页面；/api/tasks 数据；/api/done 勾选回写；
 /api/scan 触发后台扫描。核心逻辑在 DashboardState(可单测)，HTTP 处理是薄壳。
 页面与静态资源由 bbsync.frontend 提供。"""
+
 from __future__ import annotations
 
 import json
@@ -19,7 +20,8 @@ STATIC_DIR = FRONTEND / "static"
 STATIC_TYPES = {"css": "text/css", "js": "text/javascript"}
 ASSETS = {
     f"/static/{path.name}": (path.read_bytes(), STATIC_TYPES[path.name.rsplit(".", 1)[-1]])
-    for path in STATIC_DIR.iterdir() if path.is_file() and path.name.endswith((".js", ".css"))
+    for path in STATIC_DIR.iterdir()
+    if path.is_file() and path.name.endswith((".js", ".css"))
 }
 INDEX_HTML = (FRONTEND / "index.html").read_text(encoding="utf-8")
 
@@ -38,8 +40,9 @@ class DashboardState:
         try:
             if view == "courses":
                 return store.browse_roster()
-            items = store.browse_items(view, *(query.get(k, [""])[0]
-                                              for k in ("course", "parent", "month")))
+            items = store.browse_items(
+                view, *(query.get(k, [""])[0] for k in ("course", "parent", "month"))
+            )
             return {"items": [asdict(item) for item in items]}
         finally:
             store.close()
@@ -72,10 +75,13 @@ class DashboardState:
             return {
                 "tasks": tasks,
                 "pending": store.submitted_ungraded(),  # 已提交待批改
-                "hidden": store.hidden_tasks(),          # 已删除(回收站)
+                "hidden": store.hidden_tasks(),  # 已删除(回收站)
                 "last_scan": last,
                 "summary": format_session_summary(
-                    [task for task in tasks if not task["done"]], last, len(store.grading_backlog(now)), now,
+                    [task for task in tasks if not task["done"]],
+                    last,
+                    len(store.grading_backlog(now)),
+                    now,
                 ),
             }
         finally:
@@ -138,8 +144,11 @@ def make_handler(state: DashboardState):
             self.wfile.write(body)
 
         def _json(self, obj, code=200):
-            self._send(code, json.dumps(obj, ensure_ascii=False).encode(),
-                       "application/json; charset=utf-8")
+            self._send(
+                code,
+                json.dumps(obj, ensure_ascii=False).encode(),
+                "application/json; charset=utf-8",
+            )
 
         def do_GET(self):
             url = urlsplit(self.path)

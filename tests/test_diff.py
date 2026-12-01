@@ -1,4 +1,5 @@
 """M2 核心：无漏/无重 不变量（附录 C）。"""
+
 import pytest
 
 from bbsync.diff import diff_announcements, diff_columns
@@ -107,7 +108,9 @@ def test_assignment_deadline_removed_after_baseline():
 
 def test_D4_graded_once():
     s = Store(":memory:")
-    _apply(s, _cols(s, [Column("_h1", "HW1", DUE1)], {"_h1": ColumnStatus("None")}, 1, suppress=True))
+    _apply(
+        s, _cols(s, [Column("_h1", "HW1", DUE1)], {"_h1": ColumnStatus("None")}, 1, suppress=True)
+    )
     graded = {"_h1": ColumnStatus("Graded", 100.0)}
     assert _apply(s, _cols(s, [Column("_h1", "HW1", DUE1)], graded, 2, suppress=False)) == 1
     assert s.claim_pending_events(NOW)[0]["event_type"] == "graded"
@@ -136,6 +139,7 @@ def test_D6_rename_not_new_and_payload_updated():
 def test_D7_atomic_seen_and_event_rollback():
     s = Store(":memory:")
     import sqlite3
+
     s._conn.execute("""CREATE TRIGGER reject_event BEFORE INSERT ON event
                        BEGIN SELECT RAISE(ABORT, 'event rejected'); END""")
     changes = _cols(s, [Column("_x", "X", DUE1)], {}, 1, suppress=False)

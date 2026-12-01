@@ -1,4 +1,5 @@
 """Read current proxy settings; a stopped local proxy permits direct connections."""
+
 import ipaddress
 import socket
 import urllib.request
@@ -7,8 +8,12 @@ from urllib.parse import urlsplit
 from .platform import is_windows
 
 _DEFAULT_PORTS = {
-    "http": 80, "https": 443,
-    "socks4": 1080, "socks4a": 1080, "socks5": 1080, "socks5h": 1080,
+    "http": 80,
+    "https": 443,
+    "socks4": 1080,
+    "socks4a": 1080,
+    "socks5": 1080,
+    "socks5h": 1080,
 }
 
 
@@ -31,7 +36,8 @@ def _loopback(host: str) -> bool:
         address = ipaddress.ip_address(host)
         return address.is_loopback or bool(
             isinstance(address, ipaddress.IPv6Address)
-            and address.ipv4_mapped and address.ipv4_mapped.is_loopback
+            and address.ipv4_mapped
+            and address.ipv4_mapped.is_loopback
         )
     except ValueError:
         return False

@@ -16,8 +16,10 @@ class Blackboard:
         return Me("student", "student")
 
     def list_courses(self, uid):
-        return [Course(cid, "CS", name, None, "Student", "Yes", "Classic")
-                for cid, name in (("a", "Morning"), ("b", "Evening"))]
+        return [
+            Course(cid, "CS", name, None, "Student", "Yes", "Classic")
+            for cid, name in (("a", "Morning"), ("b", "Evening"))
+        ]
 
     def list_columns(self, cid):
         return self.columns if cid == "a" else []
@@ -77,7 +79,9 @@ def test_profile_workflow(tmp_path, monkeypatch, capsys):
 
     board = DashboardState(lambda: Store(paths.db_path), now_utc, paths=paths)
     assert [(row["name"], row["done"]) for row in board.tasks_payload()["tasks"]] == [
-        ("Urgent", False), ("First", True)]
+        ("Urgent", False),
+        ("First", True),
+    ]
     latest = board.latest_run()
     assert latest["run_id"] == incremental.run_id
     assert {row["course_id"] for row in latest["downloads"]} == {"a", "b"}

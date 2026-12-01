@@ -9,8 +9,11 @@ NOW = "2026-06-28T00:00:00.000Z"
 def _seed(s, colid, due):
     s.establish_baseline("_c", "columns", NOW)
     for ch in diff_columns(
-        s.known_entities("_c", "column"), [Column(colid, colid, due)],
-        {colid: ColumnStatus("None")}, cid="_c", suppress=False,
+        s.known_entities("_c", "column"),
+        [Column(colid, colid, due)],
+        {colid: ColumnStatus("None")},
+        cid="_c",
+        suppress=False,
     ):
         s.apply_change(ch, NOW, "_c", 1)
 
@@ -32,6 +35,7 @@ def test_summary_lists_tasks_and_stale_warning():
 
 def test_dashboard_reads_tasks_and_last_scan_once():
     from unittest.mock import Mock
+
     from bbsync.dashboard.server import DashboardState
 
     store = Store()

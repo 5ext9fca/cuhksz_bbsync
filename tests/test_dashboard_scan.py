@@ -338,6 +338,7 @@ def test_server_idle_actions_enforce_timeout_without_browser_requests(job_harnes
 def inject_stop_failure(monkeypatch, process, failure):
     """Keep the fake child alive until the test releases the injected OS fault."""
     if failure == "terminate":
+
         def failed_terminate():
             process.events.append("terminate")
             raise OSError("test could not signal the child")
@@ -361,7 +362,9 @@ def inject_stop_failure(monkeypatch, process, failure):
 
 @pytest.mark.parametrize("failure", ["terminate", "second_wait_timeout", "second_wait_oserror"])
 def test_timeout_cleanup_failure_keeps_server_alive_and_prevents_duplicate(
-    job_harness, monkeypatch, failure,
+    job_harness,
+    monkeypatch,
+    failure,
 ):
     job, popen, clock = job_harness
     state = DashboardState(store_factory=lambda: None, now_fn=clock.now, scan_job=job)
@@ -421,9 +424,13 @@ def test_failed_close_is_visible_and_can_retry_cleanup(job_harness, monkeypatch,
 def test_real_scan_subprocess_status_ignores_wording(code, state):
     import sys
     import time
+
     from bbsync.dashboard.scan_job import ScanJob
-    job = ScanJob([sys.executable, "-c", f"print('部分维度失败'); raise SystemExit({code})"],
-                  now_fn=lambda: "now")
+
+    job = ScanJob(
+        [sys.executable, "-c", f"print('部分维度失败'); raise SystemExit({code})"],
+        now_fn=lambda: "now",
+    )
     try:
         job.start()
         deadline = time.monotonic() + 5
@@ -436,8 +443,12 @@ def test_real_scan_subprocess_status_ignores_wording(code, state):
 
 def test_real_scan_subprocess_timeout():
     import sys
+
     from bbsync.dashboard.scan_job import ScanJob
-    job = ScanJob([sys.executable, "-c", "import time; time.sleep(60)"], now_fn=lambda: "now", timeout=0)
+
+    job = ScanJob(
+        [sys.executable, "-c", "import time; time.sleep(60)"], now_fn=lambda: "now", timeout=0
+    )
     try:
         job.start()
         assert job.snapshot()["state"] == "failed"

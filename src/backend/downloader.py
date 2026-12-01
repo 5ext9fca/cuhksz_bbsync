@@ -3,19 +3,22 @@
 稳定性：本地路径写入 download 表并对同一 att_key 复用（重跑稳定）；不同附件同名时加 id 后缀
 避免互相覆盖；下载用 transport 的 .part + os.replace 原子落盘（见 CurlCffiTransport）。
 """
+
 from __future__ import annotations
 
 import time
-from .files.result import MirrorResult
 from pathlib import Path
 
-from .files.execute import AttachmentOrigin, prepare_transfer, execute
-from .files.plan import AttachmentSource, RegisteredFile, plan
 from .archive import resume_archive
+from .files.execute import AttachmentOrigin, execute, prepare_transfer
+from .files.plan import AttachmentSource, RegisteredFile, plan
+from .files.result import MirrorResult
 from .placement import blackboard_folder, course_base
 
 
-def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False, contents=None) -> MirrorResult:
+def mirror(
+    client, store, course, dest, *, now, layout=None, explicit_dest=False, contents=None
+) -> MirrorResult:
     res = MirrorResult()
     base = course_base(course, dest, layout, explicit_dest)
     if layout:
@@ -61,21 +64,40 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
             previous = Path(existing["local_path"]) if existing else None
             try:
                 fresh = not store.need_download(att_key, content.modified, None)
-                placement = plan(AttachmentSource(att_key, att.file_name, folder),
-                                 RegisteredFile.from_row(previous, existing, fresh), base, layout, explicit_dest)
+                placement = plan(
+                    AttachmentSource(att_key, att.file_name, folder),
+                    RegisteredFile.from_row(previous, existing, fresh),
+                    base,
+                    layout,
+                    explicit_dest,
+                )
                 if placement.action == "skip":
-                    if (existing["layout_root"], existing["rule_directory"]) != (layout_root, placement.rule):
+                    if (existing["layout_root"], existing["rule_directory"]) != (
+                        layout_root,
+                        placement.rule,
+                    ):
                         store.remember_layout(att_key, layout_root, placement.rule)
-                    store.remember_origin(att_key, course.course_id or course.id, att.file_name, ancestors)
+                    store.remember_origin(
+                        att_key, course.course_id or course.id, att.file_name, ancestors
+                    )
                     res.skipped += 1
                     continue
                 if att_key in blocked:
                     continue
-                transfer = prepare_transfer(store, placement, key=att_key, course_id=course.id,
-                                            filename=att.file_name, modified=content.modified,
-                                            previous=previous, root=root, layout_root=layout_root,
-                                            origin=AttachmentOrigin(course.course_id or course.id,
-                                                                    att.file_name, ancestors))
+                transfer = prepare_transfer(
+                    store,
+                    placement,
+                    key=att_key,
+                    course_id=course.id,
+                    filename=att.file_name,
+                    modified=content.modified,
+                    previous=previous,
+                    root=root,
+                    layout_root=layout_root,
+                    origin=AttachmentOrigin(
+                        course.course_id or course.id, att.file_name, ancestors
+                    ),
+                )
                 copied = transfer.action == "copy"
                 item = store.enqueue_download(course.course_id or course.id, att.file_name)
                 pending.append((item, att, transfer, copied))
@@ -95,7 +117,9 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
                         last_update = tick
 
                 def download(staged):
-                    client.download_attachment(course.id, content.id, att.id, str(staged), progress=progress)
+                    client.download_attachment(
+                        course.id, content.id, att.id, str(staged), progress=progress
+                    )
 
                 completed = execute(store, transfer, now, download)
                 res.record(completed)

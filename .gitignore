@@ -37,3 +37,5 @@ Thumbs.db
 # 编辑器
 .idea/
 .vscode/
+
+node_modules/

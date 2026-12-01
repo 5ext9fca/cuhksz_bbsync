@@ -9,9 +9,7 @@ from .secrets import Credentials
 from .transport import Transport
 
 CLIENT_ID = "4b71b947-7b0d-4611-b47e-0ec37aabfd5e"
-REDIRECT_URI = (
-    "https://bb.cuhk.edu.cn/webapps/bb-SSOIntegrationOAuth2-BBLEARN/authValidate/getCode"
-)
+REDIRECT_URI = "https://bb.cuhk.edu.cn/webapps/bb-SSOIntegrationOAuth2-BBLEARN/authValidate/getCode"
 AUTHORIZE_URL = (
     "https://sts.cuhk.edu.cn/adfs/oauth2/authorize?response_type=code"
     f"&client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}"
@@ -32,9 +30,7 @@ def parse_adfs_form(html: str, base: str) -> tuple[str, dict]:
     )
     action = urljoin(base, form.get("action") or "")
     fields = {
-        i.get("name"): (i.get("value") or "")
-        for i in form.find_all("input")
-        if i.get("name")
+        i.get("name"): (i.get("value") or "") for i in form.find_all("input") if i.get("name")
     }
     return action, fields
 

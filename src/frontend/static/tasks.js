@@ -7,8 +7,7 @@ const SAVING = new Set();
 const OPEN_GROUPS = new Set();
 
 function jumpUrl(t) {
-  const cid =
-    t.course_id || String(t.entity_key || "").split(":")[1] || "";
+  const cid = t.course_id || String(t.entity_key || "").split(":")[1] || "";
   const c = encodeURIComponent(cid);
   return t.content_id
     ? `${BBHOST}/webapps/assignment/uploadAssignment?content_id=${encodeURIComponent(t.content_id)}&course_id=${c}&mode=view`
@@ -56,9 +55,9 @@ function notice(message, kind = "error", retry = true, action = "load") {
   $("#retryBtn").textContent = action === "scan" ? "重新扫描" : "重新连接";
 }
 function restoreFocus(focusKey) {
-  const target = Array.from(
-    document.querySelectorAll("[data-focus]"),
-  ).find((el) => el.getAttribute("data-focus") === focusKey);
+  const target = Array.from(document.querySelectorAll("[data-focus]")).find(
+    (el) => el.getAttribute("data-focus") === focusKey,
+  );
   if (target && !target.disabled) {
     const parent = target.closest("details");
     if (parent) {
@@ -148,7 +147,9 @@ async function load() {
   const seq = ++LOAD_SEQUENCE;
   try {
     const [data, scan, report] = await Promise.all(
-      ["/api/tasks", "/api/scan", "/api/runs/latest"].map(url => request(url, { cache: "no-store" }))
+      ["/api/tasks", "/api/scan", "/api/runs/latest"].map((url) =>
+        request(url, { cache: "no-store" }),
+      ),
     );
     if (
       !data ||
@@ -253,21 +254,36 @@ async function hide(key, h) {
 function renderOnlineReport(report) {
   const summary = $("#onlineSummary");
   if (!summary) return;
-  const states = {running: "进行中", failed: "失败", ok: "成功", success: "成功",
-                  partial: "部分完成", interrupted: "已中断"};
-  const labels = {columns: "作业与成绩", announcements: "公告", contents: "课件目录"};
-  const time = value => value ? fmt(parseUTC(value)) : "暂无记录";
-  const details = [], issues = [];
+  const states = {
+    running: "进行中",
+    failed: "失败",
+    ok: "成功",
+    success: "成功",
+    partial: "部分完成",
+    interrupted: "已中断",
+  };
+  const labels = {
+    columns: "作业与成绩",
+    announcements: "公告",
+    contents: "课件目录",
+  };
+  const time = (value) => (value ? fmt(parseUTC(value)) : "暂无记录");
+  const details = [],
+    issues = [];
   summary.textContent = report
-    ? `最近${({daemon: "定时同步", sync: "同步", scan: "扫描", pull: "附件下载"})[report.kind] || "同步"} · ${states[report.state] || report.state} · ${time(report.started_at)}${report.finished_at ? " → " + time(report.finished_at) : ""}`
+    ? `最近${{ daemon: "定时同步", sync: "同步", scan: "扫描", pull: "附件下载" }[report.kind] || "同步"} · ${states[report.state] || report.state} · ${time(report.started_at)}${report.finished_at ? " → " + time(report.finished_at) : ""}`
     : "暂无同步记录";
   for (const item of report?.dimensions || []) {
     const title = `${item.course} · ${labels[item.dimension] || item.dimension}`;
     details.push(`${title} · 数据更新于 ${time(item.updated)}`);
-    if (item.error) issues.push(`${title}读取失败，上次成功：${time(item.updated)}`);
+    if (item.error)
+      issues.push(`${title}读取失败，上次成功：${time(item.updated)}`);
   }
   for (const item of report?.downloads || []) {
-    if (item.failed) issues.push(`${item.course_code} · 附件整理失败，上次成功：${time(item.last_success)}`);
+    if (item.failed)
+      issues.push(
+        `${item.course_code} · 附件整理失败，上次成功：${time(item.last_success)}`,
+      );
   }
   if (report?.message) {
     if (report.state === "failed") issues.push(report.message);

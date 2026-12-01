@@ -10,9 +10,7 @@ DUE_PAST = "2026-06-20T00:00:00.000Z"  # 逾期
 
 class FakeClient:
     def __init__(self):
-        self.courses = [
-            Course("_c1", "MAT3007", "Opt", "_t1", "Student", "Yes", "Classic")
-        ]
+        self.courses = [Course("_c1", "MAT3007", "Opt", "_t1", "Student", "Yes", "Classic")]
         self.cols = {"_c1": [Column("_h1", "HW1", DUE_LATER)]}
         self.statuses = {"_c1": {"_h1": ColumnStatus("None")}}
         self.anns = {"_c1": [Announcement("_a1", "Ann1", "2026-06-20T00:00:00Z")]}
@@ -62,9 +60,27 @@ def test_run_scan_first_silent_then_detects():
 
 def test_format_tasks_index_marks_and_markers():
     tasks = [
-        {"due_utc": DUE_PAST, "entity_key": "col:c:Old", "name": "Old", "course_id": "MAT", "done": False},
-        {"due_utc": DUE_SOON, "entity_key": "col:c:Soon", "name": "Soon", "course_id": "CSC", "done": False},
-        {"due_utc": DUE_LATER, "entity_key": "col:c:Later", "name": "Later", "course_id": "STA", "done": True},
+        {
+            "due_utc": DUE_PAST,
+            "entity_key": "col:c:Old",
+            "name": "Old",
+            "course_id": "MAT",
+            "done": False,
+        },
+        {
+            "due_utc": DUE_SOON,
+            "entity_key": "col:c:Soon",
+            "name": "Soon",
+            "course_id": "CSC",
+            "done": False,
+        },
+        {
+            "due_utc": DUE_LATER,
+            "entity_key": "col:c:Later",
+            "name": "Later",
+            "course_id": "STA",
+            "done": True,
+        },
     ]
     lines = format_tasks(tasks, NOW).splitlines()
     assert lines[0].startswith("[col:c:Old] ○") and "[逾期]" in lines[0] and "Old" in lines[0]

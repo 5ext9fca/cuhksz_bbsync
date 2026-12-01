@@ -1,5 +1,6 @@
 """开工待办摘要：用于清单页横幅。
 纯函数，便于测试。"""
+
 from __future__ import annotations
 
 from datetime import timedelta
@@ -9,8 +10,12 @@ from .store import parse_utc
 
 def build_session_summary(store, now: str, *, top_n: int = 5, stale_hours: int = 12) -> str:
     return format_session_summary(
-        store.outstanding_tasks(), store.last_scan_time(), len(store.grading_backlog(now)),
-        now, top_n=top_n, stale_hours=stale_hours,
+        store.outstanding_tasks(),
+        store.last_scan_time(),
+        len(store.grading_backlog(now)),
+        now,
+        top_n=top_n,
+        stale_hours=stale_hours,
     )
 
 
@@ -33,17 +38,14 @@ def format_session_summary(tasks, last, backlog_count, now, *, top_n=5, stale_ho
             else:
                 tag = "充裕"
             course = t.get("course") or t["course_id"]
-            lines.append(
-                f"  • {t['name']}（{course}）{local.strftime('%m-%d %H:%M')} [{tag}]"
-            )
+            lines.append(f"  • {t['name']}（{course}）{local.strftime('%m-%d %H:%M')} [{tag}]")
 
     if last is None:
         lines.append("（尚未扫描过，运行 bbsync scan 开始监控）")
     else:
         gap_h = (now_dt - parse_utc(last)).total_seconds() / 3600
         soon = [
-            t for t in tasks
-            if 0 <= (parse_utc(t["due_utc"]) - now_dt).total_seconds() / 3600 <= 72
+            t for t in tasks if 0 <= (parse_utc(t["due_utc"]) - now_dt).total_seconds() / 3600 <= 72
         ]
         if gap_h > stale_hours and soon:
             lines.append(

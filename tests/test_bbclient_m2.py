@@ -36,37 +36,64 @@ def test_scan_keeps_undated_submission_in_pending(grading):
     def response(data):
         return Response(200, {"Content-Type": "application/json"}, json.dumps(data), "u")
 
-    transport = FakeTransport({
-        ("GET", f"{prefix}/users/{uid}/courses?expand=course&limit=100"): response({
-            "results": [{"courseRoleId": "Student", "course": {
-                "id": cid, "courseId": "DEMO", "availability": {"available": "Yes"},
-            }}],
-        }),
-        ("GET", f"{prefix}/courses/{cid}/gradebook/columns?limit=100"): response({
-            "results": [
-                {"id": "_total", "name": "Total"},
-                {"id": "_weighted", "name": "Weighted Total", "grading": {},
-                 "contentId": None},
-                {"id": "_lab", "name": "Undated lab", "grading": grading,
-                 "contentId": "_content", "score": {"possible": 100}},
-                {"id": "_dated", "name": "Dated manual column", "grading": {"due": due}},
-            ],
-        }),
-        ("GET", f"{prefix}/courses/{cid}/gradebook/columns/_lab/users/{uid}"): response({
-            "status": "NeedsGrading",
-        }),
-        ("GET", f"{prefix}/courses/{cid}/gradebook/columns/_dated/users/{uid}"): response({
-            "status": "None",
-        }),
-        ("GET", f"{prefix}/courses/{cid}/announcements?limit=100"): response({"results": []}),
-    })
+    transport = FakeTransport(
+        {
+            ("GET", f"{prefix}/users/{uid}/courses?expand=course&limit=100"): response(
+                {
+                    "results": [
+                        {
+                            "courseRoleId": "Student",
+                            "course": {
+                                "id": cid,
+                                "courseId": "DEMO",
+                                "availability": {"available": "Yes"},
+                            },
+                        }
+                    ],
+                }
+            ),
+            ("GET", f"{prefix}/courses/{cid}/gradebook/columns?limit=100"): response(
+                {
+                    "results": [
+                        {"id": "_total", "name": "Total"},
+                        {
+                            "id": "_weighted",
+                            "name": "Weighted Total",
+                            "grading": {},
+                            "contentId": None,
+                        },
+                        {
+                            "id": "_lab",
+                            "name": "Undated lab",
+                            "grading": grading,
+                            "contentId": "_content",
+                            "score": {"possible": 100},
+                        },
+                        {"id": "_dated", "name": "Dated manual column", "grading": {"due": due}},
+                    ],
+                }
+            ),
+            ("GET", f"{prefix}/courses/{cid}/gradebook/columns/_lab/users/{uid}"): response(
+                {
+                    "status": "NeedsGrading",
+                }
+            ),
+            ("GET", f"{prefix}/courses/{cid}/gradebook/columns/_dated/users/{uid}"): response(
+                {
+                    "status": "None",
+                }
+            ),
+            ("GET", f"{prefix}/courses/{cid}/announcements?limit=100"): response({"results": []}),
+        }
+    )
     store = Store(":memory:")
     try:
         result = scan(BbClient(transport), store, uid, now=due, include_contents=False)
         assert result.failures == []
         assert result.new_events == 0  # Cold start remains silent.
         assert set(store.known_entities(cid, "column")) == {
-            f"col:{cid}:_lab", f"col:{cid}:_dated",
+            f"col:{cid}:_lab",
+            f"col:{cid}:_dated",
         }
         pending = store.submitted_ungraded()
         assert [task["name"] for task in pending] == ["Undated lab"]
@@ -82,8 +109,11 @@ def test_scan_keeps_undated_submission_in_pending(grading):
 def test_get_column_status_graded():
     url = BB + API + "/courses/_17236_1/gradebook/columns/_c_hw1/users/_10000_1"
     t = FakeTransport(
-        {("GET", url): Response(200, {"Content-Type": "application/json"},
-                                '{"status":"Graded","score":100.0}', "u")}
+        {
+            ("GET", url): Response(
+                200, {"Content-Type": "application/json"}, '{"status":"Graded","score":100.0}', "u"
+            )
+        }
     )
     s = BbClient(t).get_column_status("_17236_1", "_c_hw1", "_10000_1")
     assert s.status == "Graded" and s.score == 100.0
@@ -92,7 +122,9 @@ def test_get_column_status_graded():
 
 def test_get_column_status_404_is_not_submitted():
     url = BB + API + "/courses/_17236_1/gradebook/columns/_c_hw4/users/_10000_1"
-    t = FakeTransport({("GET", url): Response(404, {"Content-Type": "application/json"}, "{}", "u")})
+    t = FakeTransport(
+        {("GET", url): Response(404, {"Content-Type": "application/json"}, "{}", "u")}
+    )
     s = BbClient(t).get_column_status("_17236_1", "_c_hw4", "_10000_1")
     assert s.status == "None" and s.score is None
     assert not s.is_done

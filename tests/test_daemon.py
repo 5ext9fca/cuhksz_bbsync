@@ -12,9 +12,12 @@ from bbsync.config import AppPaths
 
 def test_lock_released_after_process_exit(tmp_path):
     paths = AppPaths(tmp_path)
-    code = ("from bbsync.locking import lock; from bbsync.config import AppPaths; "
-            "with_lock = lock(AppPaths(), 'work'); with_lock.__enter__()")
+    code = (
+        "from bbsync.locking import lock; from bbsync.config import AppPaths; "
+        "with_lock = lock(AppPaths(), 'work'); with_lock.__enter__()"
+    )
     import os
+
     env = dict(os.environ, BBSYNC_HOME=str(tmp_path))
     with daemon.lock(paths, "work"):
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, env=env)
@@ -71,8 +74,8 @@ def test_dashboard_available_during_sync_and_wait(tmp_path, monkeypatch, capsys)
 
 @pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
 def test_service_lifecycle(tmp_path, monkeypatch, platform):
-    from types import SimpleNamespace
     from pathlib import Path
+    from types import SimpleNamespace
 
     paths = AppPaths(tmp_path / "profile with spaces")
     monkeypatch.setattr(service.sys, "platform", platform)
@@ -115,11 +118,14 @@ def test_service_lifecycle(tmp_path, monkeypatch, platform):
 
 def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
     from types import SimpleNamespace
+
     from bbsync.models import Course
 
     paths = AppPaths(tmp_path)
-    courses = [Course(str(i), code, code, None, "Student", "Yes", "Classic")
-               for i, code in enumerate(("BAD", "GOOD", "OTHER"))]
+    courses = [
+        Course(str(i), code, code, None, "Student", "Yes", "Classic")
+        for i, code in enumerate(("BAD", "GOOD", "OTHER"))
+    ]
     client = SimpleNamespace(get_me=lambda: SimpleNamespace(id="u"), list_courses=lambda _: courses)
     monkeypatch.setattr(cli.sync, "load_credentials", lambda: None)
     monkeypatch.setattr(cli.sync, "authenticated_client", lambda *_: client)
@@ -139,6 +145,7 @@ def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
     result = cli.sync.run_online(paths, "sync")
     assert result.state == "partial" and "BAD.toml" in cli.render_run(result)
     assert seen == ["GOOD"]
+
     def scan_failure(*args, **kwargs):
         raise RuntimeError("scan failed")
 
@@ -146,7 +153,9 @@ def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
     result = cli.sync.run_online(paths, "daemon")
     assert result.state == "partial" and "scan failed" in cli.render_run(result)
     from contextlib import closing
+
     from bbsync.store import Store
+
     with closing(Store(paths.db_path)) as store:
         report = store.online_report()
         assert (report["kind"], report["state"]) == ("daemon", "partial")

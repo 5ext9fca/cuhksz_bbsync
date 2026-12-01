@@ -1,5 +1,6 @@
 """会话缓存 + 熔断（附录 C.3）。cookie 等价登录态：0600 原子写；复用前验证；
 失效则(查熔断后)重登并缓存；连续凭据失败熔断，防学校账号锁定。"""
+
 from __future__ import annotations
 
 import json
@@ -10,8 +11,8 @@ from pathlib import Path
 
 from .auth import login as adfs_login
 from .errors import AuthCircuitOpenError, CredentialError
-from .secrets import Credentials
 from .models import Me
+from .secrets import Credentials
 
 
 def save_session(transport, path) -> None:

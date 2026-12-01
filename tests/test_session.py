@@ -41,7 +41,7 @@ def test_circuit_breaker_trips_and_resets():
     assert s.auth_circuit_open(NOW) is False
     assert s.record_auth_failure(NOW) is False  # 1
     assert s.record_auth_failure(NOW) is False  # 2
-    assert s.record_auth_failure(NOW) is True   # 3 → 熔断
+    assert s.record_auth_failure(NOW) is True  # 3 → 熔断
     assert s.auth_circuit_open(NOW) is True
     s.reset_auth_failures()
     assert s.auth_circuit_open(NOW) is False
@@ -55,7 +55,12 @@ def test_ensure_session_reuses_valid_cache(tmp_path, monkeypatch):
     p = tmp_path / "session"
     sess.save_session(t, p)
     sess.ensure_session(
-        FakeTransport(), Store(":memory:"), Credentials("u", "p"), p, now=NOW, verify=lambda tr: True
+        FakeTransport(),
+        Store(":memory:"),
+        Credentials("u", "p"),
+        p,
+        now=NOW,
+        verify=lambda tr: True,
     )
     assert n["login"] == 0  # 缓存有效 → 不登录
 
@@ -65,13 +70,20 @@ def test_ensure_session_logs_in_when_invalid(tmp_path, monkeypatch):
     monkeypatch.setattr(sess, "adfs_login", lambda t, c: n.__setitem__("login", n["login"] + 1))
     p = tmp_path / "session"
     sess.ensure_session(
-        FakeTransport(), Store(":memory:"), Credentials("u", "p"), p, now=NOW, verify=lambda tr: False
+        FakeTransport(),
+        Store(":memory:"),
+        Credentials("u", "p"),
+        p,
+        now=NOW,
+        verify=lambda tr: False,
     )
     assert n["login"] == 1
     assert p.exists()  # 登录后写缓存
 
 
-@pytest.mark.parametrize("error", [TransportError("connection unavailable"), ValueError("bad data")])
+@pytest.mark.parametrize(
+    "error", [TransportError("connection unavailable"), ValueError("bad data")]
+)
 def test_cache_verification_error_preserves_session_without_relogin(tmp_path, monkeypatch, error):
     transport = FakeTransport()
     transport.import_cookies(COOKIE)
@@ -86,13 +98,19 @@ def test_cache_verification_error_preserves_session_without_relogin(tmp_path, mo
         store.record_auth_failure(NOW)
         with pytest.raises(type(error), match=str(error)):
             sess.ensure_session(
-                transport, store, Credentials("u", "p"), path, now=NOW,
+                transport,
+                store,
+                Credentials("u", "p"),
+                path,
+                now=NOW,
                 verify=Mock(side_effect=error),
             )
         login.assert_not_called()
         assert transport.export_cookies() == COOKIE
         assert path.read_bytes() == cached
-        assert store._conn.execute("SELECT fail_count FROM auth_state WHERE id=1").fetchone()[0] == 2
+        assert (
+            store._conn.execute("SELECT fail_count FROM auth_state WHERE id=1").fetchone()[0] == 2
+        )
         assert not store.auth_circuit_open(NOW)
     finally:
         store.close()
@@ -106,10 +124,16 @@ def test_login_transport_error_does_not_change_credential_failure_count(tmp_path
         store.record_auth_failure(NOW)
         with pytest.raises(TransportError, match="offline"):
             sess.ensure_session(
-                FakeTransport(), store, Credentials("u", "p"), tmp_path / "session",
-                now=NOW, verify=lambda _: False,
+                FakeTransport(),
+                store,
+                Credentials("u", "p"),
+                tmp_path / "session",
+                now=NOW,
+                verify=lambda _: False,
             )
-        assert store._conn.execute("SELECT fail_count FROM auth_state WHERE id=1").fetchone()[0] == 2
+        assert (
+            store._conn.execute("SELECT fail_count FROM auth_state WHERE id=1").fetchone()[0] == 2
+        )
         assert not store.auth_circuit_open(NOW)
     finally:
         store.close()
@@ -122,7 +146,12 @@ def test_ensure_session_circuit_open_raises(tmp_path, monkeypatch):
         s.record_auth_failure(NOW)
     with pytest.raises(AuthCircuitOpenError):
         sess.ensure_session(
-            FakeTransport(), s, Credentials("u", "p"), tmp_path / "s", now=NOW, verify=lambda tr: False
+            FakeTransport(),
+            s,
+            Credentials("u", "p"),
+            tmp_path / "s",
+            now=NOW,
+            verify=lambda tr: False,
         )
 
 
@@ -135,12 +164,20 @@ def test_ensure_session_bad_creds_trips_after_threshold(tmp_path, monkeypatch):
     for _ in range(2):
         with pytest.raises(CredentialError):
             sess.ensure_session(
-                FakeTransport(), s, Credentials("u", "p"), tmp_path / "s", now=NOW,
+                FakeTransport(),
+                s,
+                Credentials("u", "p"),
+                tmp_path / "s",
+                now=NOW,
                 verify=lambda tr: False,
             )
     with pytest.raises(AuthCircuitOpenError):
         sess.ensure_session(
-            FakeTransport(), s, Credentials("u", "p"), tmp_path / "s", now=NOW,
+            FakeTransport(),
+            s,
+            Credentials("u", "p"),
+            tmp_path / "s",
+            now=NOW,
             verify=lambda tr: False,
         )
 
@@ -154,8 +191,9 @@ class FlakyTransport:
     def request(self, method, url, *, data=None, headers=None, allow_redirects=True):
         if not self.logged_in:
             return Response(401, {}, "", url)
-        return Response(200, {"Content-Type": "application/json"},
-                        '{"id":"_10000_1","userName":"x"}', url)
+        return Response(
+            200, {"Content-Type": "application/json"}, '{"id":"_10000_1","userName":"x"}', url
+        )
 
 
 def test_bbclient_replays_on_401():

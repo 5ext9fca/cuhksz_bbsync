@@ -48,7 +48,8 @@ def _transport_error_message(url: str, error: Exception) -> str:
         # Merely having a proxy environment variable is not evidence of proxy failure.
         match = re.search(
             r"\bover proxy\s+(\S+)\s+after\s+[\d.]+\s+ms:\s*Could not connect",
-            str(error), re.IGNORECASE,
+            str(error),
+            re.IGNORECASE,
         )
         if match:
             proxy = _safe_endpoint(match.group(1))
@@ -164,9 +165,7 @@ class CurlCffiTransport:
             )
         except Exception as e:
             raise TransportError(_transport_error_message(url, e)) from e
-        return Response(
-            status=r.status_code, headers=dict(r.headers), text=r.text, url=str(r.url)
-        )
+        return Response(status=r.status_code, headers=dict(r.headers), text=r.text, url=str(r.url))
 
     def export_cookies(self) -> list[dict]:
         return [
@@ -189,14 +188,22 @@ class CurlCffiTransport:
         try:
             proxy = self._proxy_for(url)
             r = self._sess.get(
-                url, stream=True, allow_redirects=True, timeout=self._timeout, proxy=proxy,
+                url,
+                stream=True,
+                allow_redirects=True,
+                timeout=self._timeout,
+                proxy=proxy,
             )
             if r.status_code != 200:
                 raise TransportError(f"下载 {_safe_endpoint(url)} 失败：HTTP {r.status_code}")
             headers = getattr(r, "headers", {})
             length = headers.get("Content-Length", "")
-            total = (int(length) if length.isdecimal() and
-                     headers.get("Content-Encoding", "identity").lower() == "identity" else None)
+            total = (
+                int(length)
+                if length.isdecimal()
+                and headers.get("Content-Encoding", "identity").lower() == "identity"
+                else None
+            )
             with open(tmp, "wb") as f:
                 for chunk in r.iter_content(chunk_size=65536):
                     if chunk:

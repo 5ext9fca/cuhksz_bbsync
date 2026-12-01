@@ -19,8 +19,11 @@ $("#board").addEventListener("click", (event) => {
 
 $("#viewNav").addEventListener("click", browseClick);
 $("#browsePanel").addEventListener("click", browseClick);
-$("#browsePanel").addEventListener("change", event => {
-  if (event.target.id === "courseFilter") { courseFilter=event.target.value; showBrowse(); }
+$("#browsePanel").addEventListener("change", (event) => {
+  if (event.target.id === "courseFilter") {
+    courseFilter = event.target.value;
+    showBrowse();
+  }
 });
 refreshQueue();
 setThemeIcon();

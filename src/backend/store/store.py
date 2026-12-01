@@ -4,12 +4,12 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-from .browse import BrowseQueries
-from .tasks import TaskStore
-from .scans import NotificationStore, ScanStore
-from .reports import RunReports
 from .attachments import AttachmentStore
+from .browse import BrowseQueries
 from .common import _add_seconds, parse_utc
+from .reports import RunReports
+from .scans import NotificationStore, ScanStore
+from .tasks import TaskStore
 
 SCHEMA_VERSION = 8
 _SCHEMA = Path(__file__).parent / "schema.sql"
@@ -40,9 +40,12 @@ class Store(BrowseQueries, TaskStore, RunReports, AttachmentStore):
     def preview(cls, path):
         """Migrate an in-memory snapshot so preview never writes the profile."""
         from contextlib import closing
+
         snapshot = cls()
         try:
-            with closing(sqlite3.connect(Path(path).absolute().as_uri() + "?mode=ro", uri=True)) as source:
+            with closing(
+                sqlite3.connect(Path(path).absolute().as_uri() + "?mode=ro", uri=True)
+            ) as source:
                 source.backup(snapshot._conn)
             snapshot._init_schema()
         except BaseException:
@@ -108,9 +111,7 @@ class Store(BrowseQueries, TaskStore, RunReports, AttachmentStore):
 
     def reset_auth_failures(self) -> None:
         self._auth_row()
-        self._conn.execute(
-            "UPDATE auth_state SET fail_count=0, circuit_open_until=NULL WHERE id=1"
-        )
+        self._conn.execute("UPDATE auth_state SET fail_count=0, circuit_open_until=NULL WHERE id=1")
 
     @contextmanager
     def _transaction(self):

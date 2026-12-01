@@ -51,12 +51,15 @@ def test_migration_from_v6_preserves_legacy_attachment(tmp_path):
             CREATE TABLE download(att_key TEXT PRIMARY KEY, course_id TEXT, local_path TEXT,
                 src_modified_utc TEXT, size INTEGER, status TEXT, updated_at TEXT);
         """)
-        db.execute("INSERT INTO download VALUES (?, ?, ?, ?, ?, ?, ?)",
-                   ("att:course:doc:slides", "course", str(source), "m", 1, "done", "now"))
+        db.execute(
+            "INSERT INTO download VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("att:course:doc:slides", "course", str(source), "m", 1, "done", "now"),
+        )
     store = Store(path)
     assert store.schema_version() == 8
     assert store.get_download("att:course:doc:slides")["layout_root"] is None
     assert store.search_downloads("slides") == [str(source)]
+
     class Client:
         def walk_contents(self, cid):
             return [([], Content("doc", "Slides", "document", modified="m"))]
@@ -66,6 +69,7 @@ def test_migration_from_v6_preserves_legacy_attachment(tmp_path):
 
     course = Course("course", "CS", "CS", None, "Student", "Yes", "Classic")
     from bbsync.config import ContainsRule
+
     layout = CourseLayout(root, [ContainsRule("slides", Path("lectures"))])
     result = mirror(Client(), store, course, tmp_path, now=now_utc(), layout=layout)
     assert (result.copied, result.archived, result.failed) == (1, 1, 0)
@@ -78,6 +82,7 @@ def test_migration_from_v6_preserves_legacy_attachment(tmp_path):
 def test_archive_registration_failure_preserves_previous_download(tmp_path):
     import sqlite3
     from contextlib import closing
+
     import pytest
 
     with closing(Store(tmp_path / "state.db")) as store:
@@ -87,8 +92,17 @@ def test_archive_registration_failure_preserves_previous_download(tmp_path):
             BEGIN SELECT RAISE(ABORT, 'archive failure'); END
         """)
         with pytest.raises(sqlite3.IntegrityError, match="archive failure"):
-            store.record_download("key", "course", "new", "m2", 2, "t", layout_root="/root",
-                                  origin=("CS", "slides", []), archive=("old", "archived", "id"))
+            store.record_download(
+                "key",
+                "course",
+                "new",
+                "m2",
+                2,
+                "t",
+                layout_root="/root",
+                origin=("CS", "slides", []),
+                archive=("old", "archived", "id"),
+            )
         assert store.get_download("key")["local_path"] == "old"
         assert store.local_attachments()[0]["filename"] is None
         assert store.pending_archives("course") == []

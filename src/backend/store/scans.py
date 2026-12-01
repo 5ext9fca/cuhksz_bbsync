@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from ..models import CourseRef
-from .common import _add_seconds
-from ..facts import Change
-from ..notifier import event_text
+
 from ..dedup import make_dedup_key
+from ..facts import Change
+from ..models import CourseRef
+from ..notifier import event_text
+from .common import _add_seconds
 from .snapshots import decode, encode
 
 
@@ -16,12 +17,15 @@ class ScanStore:
         self._transaction = transaction
 
     def record_issue(self, scan_id, course, dimension, error):
-        self._conn.execute("INSERT OR REPLACE INTO scan_issue VALUES(?,?,?,?)",
-                           (scan_id, course, dimension, error))
+        self._conn.execute(
+            "INSERT OR REPLACE INTO scan_issue VALUES(?,?,?,?)", (scan_id, course, dimension, error)
+        )
 
     def course_directory(self):
-        return {row["id"]: CourseRef(**dict(row)) for row in
-                self._conn.execute("SELECT * FROM course_directory")}
+        return {
+            row["id"]: CourseRef(**dict(row))
+            for row in self._conn.execute("SELECT * FROM course_directory")
+        }
 
     def register_courses(self, courses):
         self._conn.executemany(
@@ -32,15 +36,18 @@ class ScanStore:
 
     def save_roster(self, courses, scan_id):
         with self._transaction():
-            self._conn.executemany("INSERT INTO scan_scope VALUES (?,?)",
-                                   [(scan_id, course.id) for course in courses])
+            self._conn.executemany(
+                "INSERT INTO scan_scope VALUES (?,?)", [(scan_id, course.id) for course in courses]
+            )
             self._conn.execute("INSERT OR REPLACE INTO meta VALUES ('latest_scope', ?)", (scan_id,))
 
     def apply_dimension(self, changes, now, cid, dimension, scan_id):
         with self._transaction():
             inserted = sum(self._apply_change(change, now, cid, scan_id) for change in changes)
-            self._conn.execute("INSERT OR REPLACE INTO browse_generation VALUES (?, ?, ?)",
-                               (cid, dimension, scan_id))
+            self._conn.execute(
+                "INSERT OR REPLACE INTO browse_generation VALUES (?, ?, ?)",
+                (cid, dimension, scan_id),
+            )
             if not self.baseline_established(cid, dimension):
                 self.establish_baseline(cid, dimension, now)
         return inserted
@@ -58,7 +65,6 @@ class ScanStore:
         self._conn.execute(
             "UPDATE scan_run SET finished_at=?, status=? WHERE id=?", (now, status, scan_id)
         )
-
 
     def last_scan_time(self) -> str | None:
         """最近一次成功或部分完成的扫描；失败尝试不代表数据已更新。"""
@@ -111,7 +117,14 @@ class ScanStore:
                 "INSERT OR IGNORE INTO event"
                 "(dedup_key, entity_key, event_type, state, title, detail, created_at) "
                 "VALUES(?, ?, ?, 'PENDING_NOTIFY', ?, ?, ?)",
-                (make_dedup_key(ev.kind, change.key, ev.variant), change.key, ev.kind, title, detail, now),
+                (
+                    make_dedup_key(ev.kind, change.key, ev.variant),
+                    change.key,
+                    ev.kind,
+                    title,
+                    detail,
+                    now,
+                ),
             )
             if cur.rowcount > 0:
                 inserted += 1
@@ -119,9 +132,18 @@ class ScanStore:
 
     def _upsert_seen(self, change, now, cid, scan_id):
         kind, ident, due, status, score, payload = encode(change.snapshot)
-        params = dict(entity_key=change.key, kind=kind, course_id=cid, bb_id=ident,
-                      due_utc=due, grade_status=status, grade_score=score,
-                      payload_json=json.dumps(payload, ensure_ascii=False), scan_id=scan_id, now=now)
+        params = dict(
+            entity_key=change.key,
+            kind=kind,
+            course_id=cid,
+            bb_id=ident,
+            due_utc=due,
+            grade_status=status,
+            grade_score=score,
+            payload_json=json.dumps(payload, ensure_ascii=False),
+            scan_id=scan_id,
+            now=now,
+        )
         self._conn.execute(
             """INSERT INTO seen_entity
                  (entity_key, kind, course_id, bb_id, due_utc, grade_status, grade_score,
@@ -139,6 +161,7 @@ class ScanStore:
             params,
         )
 
+
 class NotificationStore:
     def __init__(self, connection):
         self._conn = connection
@@ -153,7 +176,9 @@ class NotificationStore:
     def mark_notified(self, event_id: int, now: str) -> None:
         self._conn.execute("UPDATE event SET state='NOTIFIED' WHERE id=?", (event_id,))
 
-    def mark_failed(self, event_id: int, now: str, backoff_s: int = 300, max_attempts: int = 5) -> None:
+    def mark_failed(
+        self, event_id: int, now: str, backoff_s: int = 300, max_attempts: int = 5
+    ) -> None:
         row = self._conn.execute(
             "SELECT notify_attempts FROM event WHERE id=?", (event_id,)
         ).fetchone()

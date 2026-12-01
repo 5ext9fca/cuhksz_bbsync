@@ -29,7 +29,9 @@ def setup_home(tmp_path, monkeypatch):
     save = Mock()
     monkeypatch.setattr(cli, "store_credentials", save)
     monkeypatch.setattr(cli, "adfs_login", Mock(side_effect=AssertionError("No live login")))
-    monkeypatch.setattr(cli.sync, "CurlCffiTransport", Mock(side_effect=AssertionError("No network")))
+    monkeypatch.setattr(
+        cli.sync, "CurlCffiTransport", Mock(side_effect=AssertionError("No network"))
+    )
     return AppPaths(), save
 
 
@@ -51,12 +53,18 @@ def seed_locked_home(paths):
         store.establish_baseline("_course", "columns", NOW)
         for change in diff_columns(
             {},
-            [Column("_done", "Completed assignment", DUE),
-             Column("_pending", "Awaiting feedback", DUE),
-             Column("_hidden", "Hidden assignment", DUE)],
-            {"_done": ColumnStatus("None"), "_pending": ColumnStatus("NeedsGrading"),
-             "_hidden": ColumnStatus("None")},
-            cid="_course", suppress=False,
+            [
+                Column("_done", "Completed assignment", DUE),
+                Column("_pending", "Awaiting feedback", DUE),
+                Column("_hidden", "Hidden assignment", DUE),
+            ],
+            {
+                "_done": ColumnStatus("None"),
+                "_pending": ColumnStatus("NeedsGrading"),
+                "_hidden": ColumnStatus("None"),
+            },
+            cid="_course",
+            suppress=False,
         ):
             store.apply_change(change, NOW, "_course", scan_id)
         store.mark_manual_done("col:_course:_done", True, NOW)
@@ -153,7 +161,8 @@ def test_repeating_successful_setup_is_safe_for_existing_tasks(setup_home):
 
 
 def test_setup_forces_one_login_with_replacement_credentials_even_if_old_cookie_was_valid(
-    setup_home, monkeypatch,
+    setup_home,
+    monkeypatch,
 ):
     paths, save = setup_home
     seed_locked_home(paths)
@@ -166,8 +175,12 @@ def test_setup_forces_one_login_with_replacement_credentials_even_if_old_cookie_
     store = Store(paths.db_path)
     first, second = FakeTransport(), FakeTransport()
     try:
-        session.ensure_session(first, store, credentials, paths.session_path, now=NOW, verify=verify)
-        session.ensure_session(second, store, credentials, paths.session_path, now=NOW, verify=verify)
+        session.ensure_session(
+            first, store, credentials, paths.session_path, now=NOW, verify=verify
+        )
+        session.ensure_session(
+            second, store, credentials, paths.session_path, now=NOW, verify=verify
+        )
     finally:
         store.close()
 
@@ -178,7 +191,8 @@ def test_setup_forces_one_login_with_replacement_credentials_even_if_old_cookie_
 
 
 def test_incorrect_replacement_credentials_restart_failure_count_and_trip_at_three(
-    setup_home, monkeypatch,
+    setup_home,
+    monkeypatch,
 ):
     paths, save = setup_home
     seed_locked_home(paths)
@@ -191,16 +205,24 @@ def test_incorrect_replacement_credentials_restart_failure_count_and_trip_at_thr
         for expected_count in (1, 2):
             with pytest.raises(CredentialError, match="Wrong replacement credentials"):
                 session.ensure_session(
-                    FakeTransport(), store, credentials, paths.session_path,
-                    now=NOW, verify=lambda _: True,
+                    FakeTransport(),
+                    store,
+                    credentials,
+                    paths.session_path,
+                    now=NOW,
+                    verify=lambda _: True,
                 )
             assert read_auth_state(paths) == (expected_count, None)
             assert store.auth_circuit_open(NOW) is False
         for _ in range(2):
             with pytest.raises(AuthCircuitOpenError):
                 session.ensure_session(
-                    FakeTransport(), store, credentials, paths.session_path,
-                    now=NOW, verify=lambda _: True,
+                    FakeTransport(),
+                    store,
+                    credentials,
+                    paths.session_path,
+                    now=NOW,
+                    verify=lambda _: True,
                 )
         assert store.auth_circuit_open(NOW) is True
     finally:
@@ -213,7 +235,10 @@ def test_incorrect_replacement_credentials_restart_failure_count_and_trip_at_thr
 
 @pytest.mark.parametrize("failure", ["reset", "session"])
 def test_setup_closes_open_store_when_local_auth_recovery_fails(
-    setup_home, monkeypatch, capsys, failure,
+    setup_home,
+    monkeypatch,
+    capsys,
+    failure,
 ):
     paths, save = setup_home
     seed_locked_home(paths)

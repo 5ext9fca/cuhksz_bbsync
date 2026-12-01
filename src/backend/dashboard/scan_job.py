@@ -1,4 +1,5 @@
 """A dashboard-owned scan process, observed by the HTTP server's event loop."""
+
 from __future__ import annotations
 
 import subprocess
@@ -19,8 +20,12 @@ class JobStatus(TypedDict):
     message: str
 
 
-def scan_status(state="idle", job_id=None, started_at=None, finished_at=None, message="") -> JobStatus:
-    return dict(id=job_id, state=state, started_at=started_at, finished_at=finished_at, message=message)
+def scan_status(
+    state="idle", job_id=None, started_at=None, finished_at=None, message=""
+) -> JobStatus:
+    return dict(
+        id=job_id, state=state, started_at=started_at, finished_at=finished_at, message=message
+    )
 
 
 def running_scan(now, message):
@@ -54,14 +59,19 @@ class ScanJob:
                 return {**self._status, "state": "failed", "message": "看板已关闭，请重新打开。"}
             if self._process is not None:
                 return dict(self._status)
-            self._status = running_scan(self._now(), "正在扫描 Blackboard，课程较多时可能需要几分钟。")
+            self._status = running_scan(
+                self._now(), "正在扫描 Blackboard，课程较多时可能需要几分钟。"
+            )
             self._started = self._clock()
             try:
                 # A file avoids a full stdout pipe blocking a long-running child.
                 self._output = tempfile.TemporaryFile()  # noqa: SIM115 — owned until _finish/close
                 self._process = self._popen(
-                    self._command, stdin=subprocess.DEVNULL,
-                    stdout=self._output, stderr=subprocess.STDOUT, env=self._env,
+                    self._command,
+                    stdin=subprocess.DEVNULL,
+                    stdout=self._output,
+                    stderr=subprocess.STDOUT,
+                    env=self._env,
                 )
             except Exception as exc:  # noqa: BLE001
                 self._finish("failed", f"无法启动扫描：{redact(str(exc))}")
@@ -107,7 +117,8 @@ class ScanJob:
             # Keep ownership and block new scans until this child is reaped.
             self._cancel_pending = message
             self._status.update(
-                state="failed", finished_at=self._now(),
+                state="failed",
+                finished_at=self._now(),
                 message=f"无法确认扫描进程（PID {self._process.pid}）已退出，已暂停新扫描。请检查该进程。",
             )
             return False

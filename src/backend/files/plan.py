@@ -1,4 +1,5 @@
 """Attachment placement decisions for downloaded and local content."""
+
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,8 +23,9 @@ class RegisteredFile:
 
     @classmethod
     def from_row(cls, path, row, fresh=True):
-        return cls(path, row["layout_root"] if row else None,
-                   row["rule_directory"] if row else None, fresh)
+        return cls(
+            path, row["layout_root"] if row else None, row["rule_directory"] if row else None, fresh
+        )
 
 
 @dataclass(frozen=True)
@@ -39,8 +41,9 @@ def plan(source, registered, root, layout, explicit_dest=False):
     target = target_directory(root, source.folder, source.filename, layout)
     match, directory = target.match, target.path
     rule = str(match.directory) if match else None
-    relocate = rule_relocated(registered, root, registered.path, directory,
-                              source.folder, rule, explicit_dest)
+    relocate = rule_relocated(
+        registered, root, registered.path, directory, source.folder, rule, explicit_dest
+    )
     previous = registered.path
     usable = previous and registered.fresh and previous.is_file() and not previous.is_symlink()
     action = "download"

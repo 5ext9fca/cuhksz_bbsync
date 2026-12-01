@@ -18,7 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 HTML = ROOT / "src/frontend/index.html"
 HARNESS = Path(__file__).parent / "fixtures/frontend-harness.cjs"
 NODE = shutil.which("node")
-pytestmark = pytest.mark.skipif(NODE is None, reason="Node is needed for dashboard JavaScript tests")
+pytestmark = pytest.mark.skipif(
+    NODE is None, reason="Node is needed for dashboard JavaScript tests"
+)
 
 
 def frontend(scenario):
@@ -60,17 +62,26 @@ def test_deadlines_always_display_china_time_and_roll_over_dates():
 
 def test_last_scan_age_shows_just_now_then_completed_minutes_hours_and_days():
     assert frontend("elapsed_times") == [
-        "上次扫描 · 刚刚", "上次扫描 · 刚刚", "上次扫描 · 刚刚",
-        "上次扫描 · 1分钟前", "上次扫描 · 1分钟前", "上次扫描 · 59分钟前",
-        "上次扫描 · 1小时前", "上次扫描 · 1小时前", "上次扫描 · 23小时前",
-        "上次扫描 · 1天前", "上次扫描 · 1天前",
+        "上次扫描 · 刚刚",
+        "上次扫描 · 刚刚",
+        "上次扫描 · 刚刚",
+        "上次扫描 · 1分钟前",
+        "上次扫描 · 1分钟前",
+        "上次扫描 · 59分钟前",
+        "上次扫描 · 1小时前",
+        "上次扫描 · 1小时前",
+        "上次扫描 · 23小时前",
+        "上次扫描 · 1天前",
+        "上次扫描 · 1天前",
     ]
 
 
 def test_assignment_links_encode_ids_and_fall_back_to_course_grades():
     assert frontend("helpers")["links"] == [
-        ("https://bb.cuhk.edu.cn/webapps/assignment/uploadAssignment"
-         "?content_id=_x%3F2&course_id=_c%20%261&mode=view"),
+        (
+            "https://bb.cuhk.edu.cn/webapps/assignment/uploadAssignment"
+            "?content_id=_x%3F2&course_id=_c%20%261&mode=view"
+        ),
         "https://bb.cuhk.edu.cn/webapps/gradebook/do/student/viewGrades?course_id=_course_1",
     ]
 
@@ -83,16 +94,21 @@ def test_rows_escape_remote_assignment_names_and_keep_submission_links(row):
     assert not any(tag == "script" for tag, _ in tags)
     links = [attrs for tag, attrs in tags if tag == "a"]
     assert any("content_id=_content_9" in attrs.get("href", "") for attrs in links)
-    assert all("noopener" in attrs.get("rel", "") for attrs in links
-               if attrs.get("target") == "_blank")
+    assert all(
+        "noopener" in attrs.get("rel", "") for attrs in links if attrs.get("target") == "_blank"
+    )
 
 
 @pytest.mark.parametrize("row, checked", [("task", "false"), ("done", "true")])
 def test_completion_control_is_keyboard_operable_and_exposes_state(row, checked):
     tags = Tags(frontend("helpers")[row]).tags
-    controls = [(tag, attrs) for tag, attrs in tags
-                if attrs.get("role") == "checkbox" or "aria-pressed" in attrs
-                or (tag == "input" and attrs.get("type") == "checkbox")]
+    controls = [
+        (tag, attrs)
+        for tag, attrs in tags
+        if attrs.get("role") == "checkbox"
+        or "aria-pressed" in attrs
+        or (tag == "input" and attrs.get("type") == "checkbox")
+    ]
     assert len(controls) == 1, "Each task needs one accessible completion control"
     tag, attrs = controls[0]
     assert tag in {"button", "input"}, "Use a native control with built-in keyboard activation"
@@ -123,9 +139,14 @@ def test_malformed_task_rows_never_replace_the_last_valid_state(state, group, ki
     assert_failure_is_visible(result)
 
 
-@pytest.mark.parametrize("operation, endpoint", [
-    ("done", "/api/done"), ("hide", "/api/hide"), ("restore", "/api/hide"),
-])
+@pytest.mark.parametrize(
+    "operation, endpoint",
+    [
+        ("done", "/api/done"),
+        ("hide", "/api/hide"),
+        ("restore", "/api/hide"),
+    ],
+)
 @pytest.mark.parametrize("failure", ["http", "network"])
 def test_failed_mutation_preserves_tasks_and_reports_failure(operation, endpoint, failure):
     result = frontend(f"mutation_{operation}_{failure}")
@@ -175,13 +196,12 @@ def test_scan_controls_recover_labels_and_availability_after_busy_state_ends(sce
 
 def test_disclosure_and_pending_shortcut_controls_support_keyboard_activation():
     tags = Tags(frontend("render")["text"]).tags
-    controls = [(tag, attrs) for tag, attrs in tags
-                if "onclick" in attrs or "data-action" in attrs]
+    controls = [(tag, attrs) for tag, attrs in tags if "onclick" in attrs or "data-action" in attrs]
     assert controls, "The dashboard must render actionable task controls"
     for tag, attrs in controls:
-        assert tag in {"button", "input", "summary"} or (
-            tag == "a" and attrs.get("href")
-        ), f"Clickable {tag} lacks native keyboard behavior: {attrs.get('onclick')}"
+        assert tag in {"button", "input", "summary"} or (tag == "a" and attrs.get("href")), (
+            f"Clickable {tag} lacks native keyboard behavior: {attrs.get('onclick')}"
+        )
 
 
 def test_scan_continues_beyond_twenty_polls_and_rejects_duplicate_launches():
@@ -246,7 +266,9 @@ def test_dashboard_disconnect_reconnects_only_then_restores_scan_retry_action():
     result = frontend("retry_load_failure")
     assert result["disconnected"]["retryLabel"] == "重新连接"
     assert [(r["url"], r.get("method", "GET")) for r in result["requests"]] == [
-        ("/api/tasks", "GET"), ("/api/scan", "GET"), ("/api/runs/latest", "GET"),
+        ("/api/tasks", "GET"),
+        ("/api/scan", "GET"),
+        ("/api/runs/latest", "GET"),
     ]
     assert result["retryLabel"] == "重新扫描"
     assert result["retryVisible"] is True
@@ -257,7 +279,9 @@ def test_uncertain_scan_post_notice_reconnects_without_starting_another_scan():
     result = frontend("retry_uncertain_post")
     assert result["uncertain"]["retryLabel"] == "重新连接"
     assert [(r["url"], r.get("method", "GET")) for r in result["requests"]] == [
-        ("/api/tasks", "GET"), ("/api/scan", "GET"), ("/api/runs/latest", "GET"),
+        ("/api/tasks", "GET"),
+        ("/api/scan", "GET"),
+        ("/api/runs/latest", "GET"),
     ]
     assert result["active"] is True
     assert result["retryVisible"] is False

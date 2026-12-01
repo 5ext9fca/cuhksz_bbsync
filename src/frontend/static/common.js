@@ -74,8 +74,7 @@ function themeNow() {
 function setThemeIcon() {
   const b = $("#themeBtn");
   b.innerHTML = icon(themeNow() === "dark" ? "sun" : "moon");
-  const label =
-    themeNow() === "dark" ? "切换到日间主题" : "切换到夜间主题";
+  const label = themeNow() === "dark" ? "切换到日间主题" : "切换到夜间主题";
   b.setAttribute("aria-label", label);
   b.title = label;
 }

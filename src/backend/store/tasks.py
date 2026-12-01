@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from typing import TypedDict
-from .snapshots import decode
+
 from .common import _add_seconds, parse_utc
+from .snapshots import decode
 
 
 class TaskItem(TypedDict):
@@ -26,8 +27,12 @@ class PendingTask(TaskItem):
 
 class TaskStore:
     def task_exists(self, key):
-        return self._conn.execute("SELECT 1 FROM seen_entity WHERE kind='column' AND entity_key=?",
-                                  (key,)).fetchone() is not None
+        return (
+            self._conn.execute(
+                "SELECT 1 FROM seen_entity WHERE kind='column' AND entity_key=?", (key,)
+            ).fetchone()
+            is not None
+        )
 
     def actionable_tasks(self) -> list[ActionableTask]:
         """可手动跟踪的作业：带 due、未归档、且**未被系统判定为已完成(出分/已交)**的列。
@@ -68,7 +73,8 @@ class TaskStore:
         if weeks <= 0:
             return 0
         cutoff = _add_seconds(now, -weeks * 7 * 86400)
-        cursor = self._conn.execute("""
+        cursor = self._conn.execute(
+            """
             UPDATE seen_entity SET archived=1
             WHERE kind='column' AND archived=0 AND due_utc < ?
               AND grade_score IS NULL
@@ -77,7 +83,9 @@ class TaskStore:
                   SELECT 1 FROM task_override o
                   WHERE o.entity_key=seen_entity.entity_key AND o.manual_done != 0
               )
-        """, (cutoff,))
+        """,
+            (cutoff,),
+        )
         return cursor.rowcount
 
     def mark_manual_done(self, entity_key: str, done: bool, now: str) -> None:
@@ -121,7 +129,6 @@ class TaskStore:
             )
         return out
 
-
     def grading_backlog(self, now: str, days: int = 14) -> list[dict]:
         """已交但久未出分(确实无分数 且截止已过 days 天)的作业，可催老师。
         排除已带分数(BB 的 NeedsGrading 不可靠)与 0 分占位列。"""
@@ -137,7 +144,9 @@ class TaskStore:
             p = json.loads(r["payload_json"])
             if p.get("score_possible") == 0:
                 continue  # 0 分占位列非真作业
-            out.append({"entity_key": r["entity_key"], "name": p.get("name"), "due_utc": r["due_utc"]})
+            out.append(
+                {"entity_key": r["entity_key"], "name": p.get("name"), "due_utc": r["due_utc"]}
+            )
         return out
 
     def submitted_ungraded(self) -> list[PendingTask]:

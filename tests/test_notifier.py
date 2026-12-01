@@ -20,7 +20,9 @@ class FakeNotifier:
 def _stage(store, dedup, etype="new_assignment", title="新作业: HW1", detail="截止"):
     store._conn.execute(
         "INSERT INTO event(dedup_key,entity_key,event_type,state,title,detail,created_at) "
-        "VALUES (?, 'col:_c:_x', ?, 'PENDING_NOTIFY', ?, ?, ?)", (dedup, etype, title, detail, NOW))
+        "VALUES (?, 'col:_c:_x', ?, 'PENDING_NOTIFY', ?, ?, ?)",
+        (dedup, etype, title, detail, NOW),
+    )
 
 
 def test_success_marks_notified_and_not_resent():

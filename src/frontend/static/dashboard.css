@@ -966,23 +966,95 @@ h1 {
     scroll-behavior: auto !important;
   }
 }
-.downloads { margin: 2rem 0; }
-.transfer { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem 1rem;
-  padding: .65rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.transfer strong { flex: 1 1 15rem; }
-.transfer small, #downloadError { color: var(--muted); }
-.browse-tools { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin:1rem 0 }
-#browsePanel { overflow-wrap:anywhere; }
-#browsePanel select { max-width:100%; }
-#browsePanel button, #viewNav button, #browsePanel select { font:inherit; color:inherit; background:var(--surface); border:1px solid var(--line); padding:.5em .8em; border-radius:.5em; cursor:pointer; }
-#viewNav [aria-pressed=true], #browsePanel [aria-pressed=true] { box-shadow:inset 0 -3px currentColor }
-.course-row,.browse-row { display:block; width:100%; text-align:left; margin:.6rem 0; padding:.8rem; border-bottom:1px solid var(--line); }
-.month-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.25rem; text-align:center; margin:1rem 0; }
-#browsePanel .month-grid button { min-height:2.8rem; padding:.2em; }
-.announcement-body { white-space:pre-wrap; }
-#browsePanel label { display:block; margin:1rem 0; }
+.downloads {
+  margin: 2rem 0;
+}
+.transfer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 1rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.transfer strong {
+  flex: 1 1 15rem;
+}
+.transfer small,
+#downloadError {
+  color: var(--muted);
+}
+.browse-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 1rem 0;
+}
+#browsePanel {
+  overflow-wrap: anywhere;
+}
+#browsePanel select {
+  max-width: 100%;
+}
+#browsePanel button,
+#viewNav button,
+#browsePanel select {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 0.5em 0.8em;
+  border-radius: 0.5em;
+  cursor: pointer;
+}
+#viewNav [aria-pressed="true"],
+#browsePanel [aria-pressed="true"] {
+  box-shadow: inset 0 -3px currentColor;
+}
+.course-row,
+.browse-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 0.6rem 0;
+  padding: 0.8rem;
+  border-bottom: 1px solid var(--line);
+}
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.25rem;
+  text-align: center;
+  margin: 1rem 0;
+}
+#browsePanel .month-grid button {
+  min-height: 2.8rem;
+  padding: 0.2em;
+}
+.announcement-body {
+  white-space: pre-wrap;
+}
+#browsePanel label {
+  display: block;
+  margin: 1rem 0;
+}
 
-.online-report { margin: 0 0 1rem; font-size: .9rem; }
-.online-report summary { cursor: pointer; }
-#onlineDimensions, #onlineIssues { white-space: pre-line; overflow-wrap: anywhere; line-height: 1.65; }
-#onlineDimensions:not(:empty), #onlineIssues:not(:empty) { margin-top: .5rem; }
+.online-report {
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+}
+.online-report summary {
+  cursor: pointer;
+}
+#onlineDimensions,
+#onlineIssues {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+#onlineDimensions:not(:empty),
+#onlineIssues:not(:empty) {
+  margin-top: 0.5rem;
+}

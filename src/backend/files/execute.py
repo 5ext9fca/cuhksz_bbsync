@@ -1,4 +1,5 @@
 """Publish one attachment and journal its optional archive before moving the source."""
+
 import os
 import shutil
 import tempfile
@@ -45,16 +46,43 @@ def _identity(path):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
-def prepare_transfer(store, decision, *, key, course_id, filename, modified, previous,
-                     root, layout_root, origin=None, target=None, reserved=()):
+def prepare_transfer(
+    store,
+    decision,
+    *,
+    key,
+    course_id,
+    filename,
+    modified,
+    previous,
+    root,
+    layout_root,
+    origin=None,
+    target=None,
+    reserved=(),
+):
     archive = None
     if decision.relocate:
         archive = prepare_archive(root, previous.relative_to(root), key, store, reserved)
     action = decision.action
     if action == "copy" and decision.relocate and archive is None:
         action = "download"
-    return Transfer(key, course_id, filename, modified, previous, decision.directory, root,
-                    layout_root, decision.rule, archive, action, origin, target, _identity(previous))
+    return Transfer(
+        key,
+        course_id,
+        filename,
+        modified,
+        previous,
+        decision.directory,
+        root,
+        layout_root,
+        decision.rule,
+        archive,
+        action,
+        origin,
+        target,
+        _identity(previous),
+    )
 
 
 @dataclass(frozen=True)
@@ -80,7 +108,9 @@ def execute(store, transfer, now, download=None):
         else:
             download(staged)
         size = staged.stat().st_size
-        target = t.target or available_target(t.directory, t.filename, store, t.key, t.previous, staged)
+        target = t.target or available_target(
+            t.directory, t.filename, store, t.key, t.previous, staged
+        )
         owner = store.path_owner(str(target))
         if target == t.previous and owner == t.key and not target.is_symlink():
             if _identity(target) != t.previous_identity:
@@ -94,9 +124,18 @@ def execute(store, transfer, now, download=None):
             except FileExistsError:
                 if target.is_symlink() or not target.is_file() or digest(target) != digest(staged):
                     raise ValueError(f"目标内容已变化 {target}")
-    store.record_download(t.key, t.course_id, str(target), t.modified, size, now,
-                          layout_root=t.layout_root, rule_directory=t.rule,
-                          archive=t.archive, origin=t.origin)
+    store.record_download(
+        t.key,
+        t.course_id,
+        str(target),
+        t.modified,
+        size,
+        now,
+        layout_root=t.layout_root,
+        rule_directory=t.rule,
+        archive=t.archive,
+        origin=t.origin,
+    )
     if t.archive:
         try:
             finish_archive(store, t.key, t.root, target, *t.archive)

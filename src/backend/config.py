@@ -98,8 +98,11 @@ def load_config(path) -> Config:
     if not isinstance(destination, str) or not destination.strip():
         raise ValueError("download.dest 必须是非空路径")
     return Config(
-        ScanConfig(scan.get("include", []), scan.get("exclude", []),
-                   integer("scan", "archive_overdue_weeks", 4, 0)),
+        ScanConfig(
+            scan.get("include", []),
+            scan.get("exclude", []),
+            integer("scan", "archive_overdue_weeks", 4, 0),
+        ),
         DownloadConfig(str(Path(destination).expanduser())),
         DaemonConfig(integer("daemon", "interval_minutes", 120, 1)),
         DashboardConfig(integer("dashboard", "port", 8765, 0, 65535)),
@@ -259,6 +262,9 @@ def load_course_layout(directory: Path, course_id: str) -> CourseLayout | None:
                 matcher = value.casefold()
         except (ValueError, re.error) as exc:
             raise ValueError(f"{location}: {exc}") from exc
-        rules.append(ContainsRule(matcher, relative) if isinstance(matcher, str)
-                     else RegexRule(matcher, relative))
+        rules.append(
+            ContainsRule(matcher, relative)
+            if isinstance(matcher, str)
+            else RegexRule(matcher, relative)
+        )
     return CourseLayout(root, rules)

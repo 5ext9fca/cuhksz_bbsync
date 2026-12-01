@@ -1,11 +1,12 @@
 """运维：健康自检(doctor)与卸载清理(uninstall)。核心可单测(不依赖网络)。"""
+
 from __future__ import annotations
 
 import os
 import shutil
 
-from .session import invalidate_session
 from .platform import is_macos
+from .session import invalidate_session
 
 
 def run_doctor(paths) -> str:
@@ -44,8 +45,10 @@ def run_doctor(paths) -> str:
     port = find_port(8765)
     checks.append(("清单端口可用", port != 0, str(port)))
 
-    lines = [("✓" if ok else "✗") + f" {name}" + (f"：{detail}" if detail else "")
-             for name, ok, detail in checks]
+    lines = [
+        ("✓" if ok else "✗") + f" {name}" + (f"：{detail}" if detail else "")
+        for name, ok, detail in checks
+    ]
     healthy = all(ok for _, ok, _ in checks)
     lines.append("—— 一切就绪 ✓" if healthy else "—— 有项目需处理(见上 ✗)")
     return "\n".join(lines)

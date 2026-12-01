@@ -22,7 +22,9 @@ def store_credentials(username: str, password: str) -> None:
         keyring.set_password(SERVICE, _USER_KEY, username)
         keyring.set_password(SERVICE, username, password)
     except keyring_errors.KeyringError as error:
-        raise CredentialError("无法访问系统凭据存储，请检查 Windows Credential Manager 或系统钥匙串") from error
+        raise CredentialError(
+            "无法访问系统凭据存储，请检查 Windows Credential Manager 或系统钥匙串"
+        ) from error
 
 
 def load_credentials() -> Credentials:
@@ -34,7 +36,9 @@ def load_credentials() -> Credentials:
         if not password:
             raise CredentialError("凭据不完整，请重新运行 bbsync setup")
     except keyring_errors.KeyringError as error:
-        raise CredentialError("无法访问系统凭据存储，请检查 Windows Credential Manager 或系统钥匙串") from error
+        raise CredentialError(
+            "无法访问系统凭据存储，请检查 Windows Credential Manager 或系统钥匙串"
+        ) from error
     return Credentials(username=username, password=password)
 
 
@@ -51,4 +55,6 @@ def clear_credentials() -> None:
         except keyring_errors.PasswordDeleteError:
             pass
     except keyring_errors.KeyringError as error:
-        raise CredentialError("无法访问系统凭据存储，请检查 Windows Credential Manager 或系统钥匙串") from error
+        raise CredentialError(
+            "无法访问系统凭据存储，请检查 Windows Credential Manager 或系统钥匙串"
+        ) from error

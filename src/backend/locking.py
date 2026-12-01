@@ -1,4 +1,5 @@
 """Per-profile process locks."""
+
 import os
 from contextlib import contextmanager
 
@@ -15,9 +16,11 @@ def lock(paths, name):
         try:
             if os.name == "nt":
                 import msvcrt
+
                 msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
+
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise Busy(f"已有任务运行中 ({name})") from exc

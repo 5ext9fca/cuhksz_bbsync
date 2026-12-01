@@ -1,9 +1,10 @@
 """Machine-readable results shared by synchronization entry points."""
+
 from dataclasses import dataclass, field
 
 from .files.result import MirrorResult
-from .models import CourseRef
 from .logging_setup import redact
+from .models import CourseRef
 from .scanner import ScanResult
 
 
@@ -27,6 +28,7 @@ class RunResult:
             return "partial" if usable else "failed"
         return "partial" if self.scan and self.scan.failures else "ok"
 
+
 def render_run(result):
     lines = [render_scan(result.scan) if result.scan else "", *result.errors]
     if result.destination:
@@ -40,8 +42,10 @@ def render_run(result):
 
 
 def course_summary(code, result):
-    return (f"{code}：下载 {result.downloaded}，复制 {result.copied}，归档 {result.archived}，"
-            f"跳过 {result.skipped}，失败 {result.failed}")
+    return (
+        f"{code}：下载 {result.downloaded}，复制 {result.copied}，归档 {result.archived}，"
+        f"跳过 {result.skipped}，失败 {result.failed}"
+    )
 
 
 def render_scan(result):

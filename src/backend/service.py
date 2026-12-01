@@ -1,4 +1,5 @@
 """Current-user service registration for the synchronization daemon."""
+
 import hashlib
 import os
 import plistlib
@@ -25,8 +26,9 @@ def _launchd(action, name, args):
         path.unlink(missing_ok=True)
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(plistlib.dumps(dict(Label=name, ProgramArguments=args,
-                                             RunAtLoad=True, KeepAlive=True)))
+        path.write_bytes(
+            plistlib.dumps(dict(Label=name, ProgramArguments=args, RunAtLoad=True, KeepAlive=True))
+        )
         _run("launchctl", "bootstrap", domain, str(path))
     return 0
 
@@ -48,14 +50,26 @@ def _systemd(action, name, args):
         return 0
 
     def quote(arg):
-        return '"' + (arg.replace('\\', '\\\\').replace('"', '\\"').replace('%', '%%')
-                      .replace('$', '$$').replace('\n', '\\n').replace('\r', '\\r')) + '"'
+        return (
+            '"'
+            + (
+                arg.replace("\\", "\\\\")
+                .replace('"', '\\"')
+                .replace("%", "%%")
+                .replace("$", "$$")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+            )
+            + '"'
+        )
 
     command = " ".join(map(quote, args))
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"[Unit]\nDescription=bbsync\n[Service]\nExecStart={command}\n"
-                    "Restart=on-failure\nRestartSec=15\n[Install]\nWantedBy=default.target\n",
-                    encoding="utf-8")
+    path.write_text(
+        f"[Unit]\nDescription=bbsync\n[Service]\nExecStart={command}\n"
+        "Restart=on-failure\nRestartSec=15\n[Install]\nWantedBy=default.target\n",
+        encoding="utf-8",
+    )
     _run(*ctl, "daemon-reload")
     _run(*ctl, "enable", unit)
     _run(*ctl, "restart", unit)
@@ -90,10 +104,15 @@ $p = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
 Register-ScheduledTask -TaskName $name -Action $a -Trigger $t -Principal $p -Settings $s -Force
 Start-ScheduledTask -TaskName $name
 """
-    env = dict(os.environ, BBSYNC_TASK=name, BBSYNC_EXE=args[0],
-               BBSYNC_ARGS=subprocess.list2cmdline(args[1:]))
-    return subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-                          env=env).returncode
+    env = dict(
+        os.environ,
+        BBSYNC_TASK=name,
+        BBSYNC_EXE=args[0],
+        BBSYNC_ARGS=subprocess.list2cmdline(args[1:]),
+    )
+    return subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], env=env
+    ).returncode
 
 
 def manage(action, paths):

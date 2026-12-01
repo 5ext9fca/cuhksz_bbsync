@@ -50,8 +50,12 @@ with lock(paths, 'work'):
     mirror(Client(), Store(paths.db_path), SimpleNamespace(id='c', course_id='course'),
            paths.root, now=now_utc())
 """
-    child = subprocess.Popen([sys.executable, "-c", code, str(tmp_path)],
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    child = subprocess.Popen(
+        [sys.executable, "-c", code, str(tmp_path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
 
     def snapshot():
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/downloads", timeout=3) as r:
@@ -120,7 +124,7 @@ def test_late_progress_cannot_reopen_completed_transfer():
         store.update_transfer(item, 2, 20)
         store.fail_transfer(item, "late")
         store.interrupt_transfers()
-        row, = store.download_queue()
+        (row,) = store.download_queue()
         assert (row["state"], row["written"], row["total"]) == ("done", 12, 12)
     finally:
         store.close()

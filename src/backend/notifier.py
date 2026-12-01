@@ -1,5 +1,6 @@
 """通知投递。成功→NOTIFIED（同条目不再 claim，去重）；失败→有限退避重投，
 满 max_attempts→FAILED_NOTIFY 终态（附录 C M3）。"""
+
 from __future__ import annotations
 
 import json
@@ -14,12 +15,8 @@ class Notifier(Protocol):
 
 class MacNotifier:
     def send(self, title: str, message: str) -> None:
-        script = (
-            f"display notification {json.dumps(message)} with title {json.dumps(title)}"
-        )
-        subprocess.run(
-            ["osascript", "-e", script], check=True, capture_output=True, timeout=10
-        )
+        script = f"display notification {json.dumps(message)} with title {json.dumps(title)}"
+        subprocess.run(["osascript", "-e", script], check=True, capture_output=True, timeout=10)
 
 
 def deliver_pending(store, notifier: Notifier, now: str) -> int:
@@ -44,7 +41,9 @@ def event_text(event, fact):
         score = fact.grade.score
         return f"已出分: {fact.column.name}", f"分数 {score}" if score is not None else "已批改"
     if event.kind in ("new_assignment", "deadline_changed"):
-        title, label = ("新作业", "截止") if event.kind == "new_assignment" else ("作业改期", "新截止")
+        title, label = (
+            ("新作业", "截止") if event.kind == "new_assignment" else ("作业改期", "新截止")
+        )
         due = fact.column.due_utc
         return f"{title}: {fact.column.name}", f"{label}(UTC) {due}" if due else "未设置截止日期"
     content = fact.content

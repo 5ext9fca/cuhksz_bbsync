@@ -14,8 +14,13 @@ UID = "fictional_user"
 
 def course(cid="fictional_course"):
     return Course(
-        id=cid, code="DEMO101", name="示例课程", term_id="fictional_term",
-        role="Student", availability="Yes", ultra_status="Classic",
+        id=cid,
+        code="DEMO101",
+        name="示例课程",
+        term_id="fictional_term",
+        role="Student",
+        availability="Yes",
+        ultra_status="Classic",
     )
 
 
@@ -68,8 +73,10 @@ def test_scan_failure_is_finalized_and_reraised(store, failure):
     options = {}
     error = RuntimeError
     if failure == "clone":
+
         def fail_clone():
             raise RuntimeError("fictional clone failure")
+
         options.update(fetch_workers=2, client_factory=fail_clone)
     elif failure == "write":
         store._conn.execute(
@@ -93,19 +100,28 @@ def test_scan_completion_clock_does_not_retime_events_or_snapshots(store):
     client = FixtureClient(columns=[Column("fictional_column", "示例作业", FINISHED)])
 
     result = scanner.scan(
-        client, store, UID, now=STARTED, finished_at_fn=lambda: FINISHED,
+        client,
+        store,
+        UID,
+        now=STARTED,
+        finished_at_fn=lambda: FINISHED,
     )
 
     row = latest_run(store)
     assert (row["started_at"], row["finished_at"], row["status"]) == (
-        STARTED, FINISHED, "ok",
+        STARTED,
+        FINISHED,
+        "ok",
     )
     assert result.new_events == 1
     assert store.claim_pending_events(FINISHED)[0]["created_at"] == STARTED
     assert store._conn.execute("SELECT created_at FROM seen_entity").fetchone()[0] == STARTED
-    assert store._conn.execute(
-        "SELECT established_at FROM course_baseline WHERE dimension='announcements'"
-    ).fetchone()["established_at"] == STARTED
+    assert (
+        store._conn.execute(
+            "SELECT established_at FROM course_baseline WHERE dimension='announcements'"
+        ).fetchone()["established_at"]
+        == STARTED
+    )
     assert store.last_scan_time() == FINISHED
 
 
@@ -127,13 +143,18 @@ def test_default_clock_is_read_after_scan_work(store, monkeypatch):
 def test_failure_records_its_completion_time(store):
     with pytest.raises(RuntimeError, match="fictional listing failure"):
         scanner.scan(
-            FixtureClient(failure="listing"), store, UID,
-            now=STARTED, finished_at_fn=lambda: FINISHED,
+            FixtureClient(failure="listing"),
+            store,
+            UID,
+            now=STARTED,
+            finished_at_fn=lambda: FINISHED,
         )
 
     row = latest_run(store)
     assert (row["started_at"], row["finished_at"], row["status"]) == (
-        STARTED, FINISHED, "failed",
+        STARTED,
+        FINISHED,
+        "failed",
     )
 
 
@@ -143,8 +164,11 @@ def test_scan_without_changes_still_refreshes_completion_time(store, courses):
     store.finish_scan(previous_id, "ok", PREVIOUS)
 
     result = scanner.scan(
-        FixtureClient(courses=courses), store, UID,
-        now=STARTED, finished_at_fn=lambda: FINISHED,
+        FixtureClient(courses=courses),
+        store,
+        UID,
+        now=STARTED,
+        finished_at_fn=lambda: FINISHED,
     )
 
     assert result.new_events == 0
@@ -155,8 +179,11 @@ def test_scan_without_changes_still_refreshes_completion_time(store, courses):
 
 def test_partial_scan_keeps_successful_dimensions_and_refreshes_time(store):
     result = scanner.scan(
-        FixtureClient(failure="columns"), store, UID,
-        now=STARTED, finished_at_fn=lambda: FINISHED,
+        FixtureClient(failure="columns"),
+        store,
+        UID,
+        now=STARTED,
+        finished_at_fn=lambda: FINISHED,
     )
 
     assert result.failures == ["DEMO101/columns: RuntimeError"]
@@ -187,10 +214,23 @@ def test_last_scan_is_absent_when_only_failed_or_running_attempts_exist(store):
 
 def test_report_distinguishes_empty_success_and_stale_failure(store):
     first = store.begin_online("scan", PREVIOUS)
-    scanner.scan(FixtureClient(), store, UID, now=PREVIOUS, run_id=first["run_id"], finished_at_fn=lambda: PREVIOUS)
+    scanner.scan(
+        FixtureClient(),
+        store,
+        UID,
+        now=PREVIOUS,
+        run_id=first["run_id"],
+        finished_at_fn=lambda: PREVIOUS,
+    )
     report = store.begin_online("sync", STARTED)
-    scanner.scan(FixtureClient(failure="columns"), store, UID, now=STARTED, run_id=report["run_id"],
-                 finished_at_fn=lambda: FINISHED)
+    scanner.scan(
+        FixtureClient(failure="columns"),
+        store,
+        UID,
+        now=STARTED,
+        run_id=report["run_id"],
+        finished_at_fn=lambda: FINISHED,
+    )
     store.save_online(dict(report, state="partial", finished_at=FINISHED))
     dimensions = {r["dimension"]: r for r in store.online_report()["dimensions"]}
     assert dimensions["columns"]["updated"] == PREVIOUS
@@ -218,6 +258,7 @@ def test_first_baseline_failure_rolls_back_dimension(store):
 @pytest.mark.parametrize(("kind", "expected"), [("scan", 3), ("sync", 3)])
 def test_partial_dimension_cli_exit_code(tmp_path, monkeypatch, kind, expected):
     from types import SimpleNamespace
+
     from bbsync import cli, sync
 
     client = FixtureClient(failure="columns")
@@ -234,6 +275,7 @@ def test_partial_dimension_cli_exit_code(tmp_path, monkeypatch, kind, expected):
 
 def test_configured_course_excluded_from_scan_is_mirrored(tmp_path, monkeypatch):
     from types import SimpleNamespace
+
     from bbsync import sync
     from bbsync.config import AppPaths
 
@@ -249,6 +291,7 @@ def test_configured_course_excluded_from_scan_is_mirrored(tmp_path, monkeypatch)
     monkeypatch.setattr(sync, "authenticated_client", lambda *_: client)
     assert sync.run_online(paths, "sync").state == "ok"
     from contextlib import closing
+
     with closing(Store(paths.db_path)) as store:
         assert store.browse_roster()["items"] == []
         assert [row["course_code"] for row in store.online_report()["downloads"]] == ["DEMO101"]
@@ -258,6 +301,7 @@ def test_configured_course_excluded_from_scan_is_mirrored(tmp_path, monkeypatch)
 def test_sync_reuses_only_complete_trees(tmp_path, monkeypatch, interrupted):
     from types import SimpleNamespace
     from unittest.mock import Mock
+
     from bbsync import sync
     from bbsync.config import AppPaths
     from bbsync.models import Content
@@ -269,10 +313,12 @@ def test_sync_reuses_only_complete_trees(tmp_path, monkeypatch, interrupted):
     client = FixtureClient()
     client.get_me = Mock(return_value=SimpleNamespace(id=UID))
     client.list_courses = Mock(wraps=client.list_courses)
+
     def first():
         if interrupted:
             yield [], Content("doc", "Document", "document")
             raise OSError("incomplete")
+
     client.walk_contents = Mock(side_effect=[first(), iter(())])
     monkeypatch.setattr(sync, "authenticated_client", lambda *_: client)
     monkeypatch.setattr(sync, "load_credentials", lambda: None)

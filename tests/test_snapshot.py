@@ -90,6 +90,7 @@ def test_export_and_import_confirmation(tmp_path, monkeypatch):
 
 def test_snapshot_and_local_config_report_the_same_invalid_field(tmp_path):
     import pytest
+
     from bbsync.config import load_config
     from bbsync.snapshot import stage
 

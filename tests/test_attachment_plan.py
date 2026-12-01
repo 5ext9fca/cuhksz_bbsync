@@ -9,19 +9,24 @@ def test_unregistered_attachment_uses_remote_folder(tmp_path):
 
 
 def test_retry_after_publication_preserves_unrelated_file(tmp_path, monkeypatch):
+    import pytest
+
     from bbsync.files.execute import Transfer, execute
     from bbsync.store import Store
-    import pytest
 
     store = Store(tmp_path / "state.db")
     existing = tmp_path / "slides.pdf"
     existing.write_bytes(b"personal")
-    transfer = Transfer("key", "course", existing.name, "m", None, tmp_path, tmp_path,
-                        str(tmp_path), None, None)
+    transfer = Transfer(
+        "key", "course", existing.name, "m", None, tmp_path, tmp_path, str(tmp_path), None, None
+    )
+
     def download(path):
         path.write_bytes(b"remote")
+
     def interrupt(*args, **kwargs):
         raise OSError("registration interrupted")
+
     with monkeypatch.context() as patch:
         patch.setattr(store, "record_download", interrupt)
         with pytest.raises(OSError):

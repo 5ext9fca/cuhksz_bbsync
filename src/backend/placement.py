@@ -1,15 +1,19 @@
 """Shared attachment placement for online and local files."""
+
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from .config import LayoutMatch
 
+from .config import LayoutMatch
 from .filenames import candidates, digest
 from .platform import is_windows
 
 _ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _WINDOWS_RESERVED = {
-    "CON", "PRN", "AUX", "NUL",
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
     *(f"COM{i}" for i in range(1, 10)),
     *(f"LPT{i}" for i in range(1, 10)),
 }
@@ -29,12 +33,22 @@ def course_base(course, dest, layout=None, explicit_dest=False):
 
 
 def available_target(folder, filename, store, key, previous, source, reserved=()):
-    if (previous and previous.parent == folder and store.path_owner(str(previous)) == key and not previous.is_symlink()
-            and (previous.is_file() or not previous.exists())):
+    if (
+        previous
+        and previous.parent == folder
+        and store.path_owner(str(previous)) == key
+        and not previous.is_symlink()
+        and (previous.is_file() or not previous.exists())
+    ):
         return previous
     original = folder / _safe(filename)
     for target in candidates(original):
-        if target in reserved or target.is_symlink() or store.path_owner(str(target)) or store.is_pending_archive_path(str(target)):
+        if (
+            target in reserved
+            or target.is_symlink()
+            or store.path_owner(str(target))
+            or store.is_pending_archive_path(str(target))
+        ):
             continue
         if not target.exists() or target.is_file() and digest(target) == digest(source):
             return target
