@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from bbsync.store import Store, now_utc, parse_utc
 
 
@@ -33,6 +35,14 @@ def test_parse_utc_handles_zulu():
 def test_migration_from_v6_preserves_legacy_attachment(tmp_path):
     import sqlite3
 
+    from bbsync.config import CourseLayout
+    from bbsync.downloader import mirror
+    from bbsync.models import Attachment, Content, Course
+
+    root = tmp_path / "course"
+    root.mkdir()
+    source = root / "slides.pdf"
+    source.write_bytes(b"x")
     path = tmp_path / "legacy.db"
     with sqlite3.connect(path) as db:
         db.executescript("""
@@ -40,11 +50,44 @@ def test_migration_from_v6_preserves_legacy_attachment(tmp_path):
             INSERT INTO meta VALUES ('schema_version', '6');
             CREATE TABLE download(att_key TEXT PRIMARY KEY, course_id TEXT, local_path TEXT,
                 src_modified_utc TEXT, size INTEGER, status TEXT, updated_at TEXT);
-            INSERT INTO download VALUES ('key','course','slides.pdf','m',1,'done','now');
         """)
+        db.execute("INSERT INTO download VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   ("att:course:doc:slides", "course", str(source), "m", 1, "done", "now"))
     store = Store(path)
     assert store.schema_version() == 7
-    assert store.get_download("key")["layout_root"] is None
-    assert store.search_downloads("slides") == ["slides.pdf"]
-    assert store.pending_archives("course", "/course") == []
+    assert store.get_download("att:course:doc:slides")["layout_root"] is None
+    assert store.search_downloads("slides") == [str(source)]
+    class Client:
+        def walk_contents(self, cid):
+            return [([], Content("doc", "Slides", "document", modified="m"))]
+
+        def list_attachments(self, cid, content):
+            return [Attachment("slides", "slides.pdf")]
+
+    course = Course("course", "CS", "CS", None, "Student", "Yes", "Classic")
+    layout = CourseLayout(root, [("slides", Path("lectures"))])
+    result = mirror(Client(), store, course, tmp_path, now=now_utc(), layout=layout)
+    assert (result.copied, result.archived, result.failed) == (1, 1, 0)
+    assert store.search_downloads("slides") == [str(root / "lectures/slides.pdf")]
+    assert (root / "archive/slides.pdf").read_bytes() == b"x"
+    assert store.pending_archives("course") == []
     store.close()
+
+
+def test_archive_registration_failure_preserves_previous_download(tmp_path):
+    import sqlite3
+    from contextlib import closing
+    import pytest
+
+    with closing(Store(tmp_path / "state.db")) as store:
+        store.record_download("key", "course", "old", "m1", 1, "t")
+        store._conn.execute("""
+            CREATE TRIGGER reject_archive AFTER INSERT ON pending_archive
+            BEGIN SELECT RAISE(ABORT, 'archive failure'); END
+        """)
+        with pytest.raises(sqlite3.IntegrityError, match="archive failure"):
+            store.record_download("key", "course", "new", "m2", 2, "t", layout_root="/root",
+                                  origin=("CS", "slides", []), archive=("old", "archived", "id"))
+        assert store.get_download("key")["local_path"] == "old"
+        assert store.local_attachments()[0]["filename"] is None
+        assert store.pending_archives("course") == []

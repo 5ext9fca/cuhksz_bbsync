@@ -121,10 +121,7 @@ def _process_columns(store, b: _Bundle, scan_id, now, failures) -> int:
         known, b.columns, b.statuses, cid=cid, scan_id=scan_id, suppress=suppress,
         course_code=b.course.name or b.course.course_id,
     )
-    n = store.apply_dimension(changes, now, cid, "columns", scan_id)
-    if suppress:
-        store.establish_baseline(cid, "columns", now)
-    return n
+    return store.apply_dimension(changes, now, cid, "columns", scan_id)
 
 
 def _process_announcements(store, b: _Bundle, scan_id, now, failures) -> int:
@@ -135,10 +132,7 @@ def _process_announcements(store, b: _Bundle, scan_id, now, failures) -> int:
     suppress = not store.baseline_established(cid, "announcements")
     known = store.known_entities(cid, "announcement")
     changes = diff_announcements(known, b.anns, cid=cid, scan_id=scan_id, suppress=suppress)
-    n = store.apply_dimension(changes, now, cid, "announcements", scan_id)
-    if suppress:
-        store.establish_baseline(cid, "announcements", now)
-    return n
+    return store.apply_dimension(changes, now, cid, "announcements", scan_id)
 
 
 def _process_contents(store, b: _Bundle, scan_id, now, failures) -> int:
@@ -151,7 +145,4 @@ def _process_contents(store, b: _Bundle, scan_id, now, failures) -> int:
     suppress = not store.baseline_established(cid, "contents")
     known = store.known_entities(cid, "content")
     changes = diff_contents(known, b.contents, cid=cid, scan_id=scan_id, suppress=suppress)
-    n = store.apply_dimension(changes, now, cid, "contents", scan_id)
-    if suppress:
-        store.establish_baseline(cid, "contents", now)
-    return n
+    return store.apply_dimension(changes, now, cid, "contents", scan_id)

@@ -201,6 +201,22 @@ def test_report_distinguishes_empty_success_and_stale_failure(store):
     assert "error" not in dimensions["announcements"]
 
 
+def test_first_baseline_failure_rolls_back_dimension(store):
+    client = FixtureClient(columns=[Column("column", "示例作业", FINISHED)])
+    store._conn.execute("""
+        CREATE TRIGGER reject_baseline BEFORE INSERT ON course_baseline
+        BEGIN SELECT RAISE(ABORT, 'baseline failure'); END
+    """)
+    with pytest.raises(sqlite3.IntegrityError, match="baseline failure"):
+        scanner.scan(client, store, UID, now=STARTED)
+    for table in ("seen_entity", "event", "browse_generation", "course_baseline"):
+        assert store._conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+    store._conn.execute("DROP TRIGGER reject_baseline")
+    assert scanner.scan(client, store, UID, now=FINISHED).new_events == 0
+    assert store.known_entities("fictional_course", "column")
+    assert store.baseline_established("fictional_course", "columns")
+
+
 @pytest.mark.parametrize(("kind", "expected"), [("scan", 0), ("sync", 1)])
 def test_partial_dimension_cli_exit_code(tmp_path, monkeypatch, kind, expected):
     from types import SimpleNamespace

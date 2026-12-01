@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+
+
+class AttachmentStore:
+    def remember_origin(self, key, course_code, filename, ancestors):
+        self._conn.execute("INSERT OR REPLACE INTO attachment_origin VALUES (?, ?, ?, ?)",
+                           (key, course_code, filename, json.dumps(ancestors)))
+
+    def local_attachments(self):
+        return self._conn.execute("""
+            SELECT d.*, o.course_code, o.filename, o.ancestors
+            FROM download d LEFT JOIN attachment_origin o USING(att_key)
+            WHERE d.status='done' ORDER BY d.course_id, d.att_key
+        """).fetchall()
+
+    def enqueue_download(self, course, filename):
+        return self._conn.execute(
+            "INSERT INTO download_queue(course,filename) VALUES(?,?)", (course, filename)
+        ).lastrowid
+
+    def update_transfer(self, item, written, total):
+        self._conn.execute("UPDATE download_queue SET written=?,total=? WHERE id=?",
+                           (written, total, item))
+
+    def set_transfer_state(self, item, state, error=None):
+        self._conn.execute("UPDATE download_queue SET state=?,error=? WHERE id=?",
+                           (state, error, item))
+
+    def interrupt_transfers(self):
+        self._conn.execute("UPDATE download_queue SET state='interrupted' "
+                           "WHERE state IN ('waiting','downloading','copying')")
+        self.trim_transfers()
+
+    def trim_transfers(self):
+        self._conn.execute("DELETE FROM download_queue WHERE id IN (SELECT id FROM download_queue "
+                           "WHERE state NOT IN ('waiting','downloading','copying') "
+                           "ORDER BY id DESC LIMIT -1 OFFSET 20)")
+
+    def download_queue(self):
+        rows = self._conn.execute("SELECT * FROM download_queue ORDER BY "
+                                  "CASE state WHEN 'downloading' THEN 0 WHEN 'copying' THEN 0 "
+                                  "WHEN 'waiting' THEN 1 ELSE 2 END, "
+                                  "CASE WHEN state='waiting' THEN id ELSE -id END")
+        return [dict(row) for row in rows]
+
+    def get_download(self, att_key: str) -> sqlite3.Row | None:
+        return self._conn.execute(
+            "SELECT * FROM download WHERE att_key=?", (att_key,)
+        ).fetchone()
+
+    def path_owner(self, local_path: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT att_key FROM download WHERE local_path=?", (local_path,)
+        ).fetchone()
+        return row["att_key"] if row else None
+
+    def need_download(self, att_key: str, src_modified: str | None, size: int | None) -> bool:
+        row = self.get_download(att_key)
+        if row is None or row["status"] != "done":
+            return True
+        if src_modified and row["src_modified_utc"] != src_modified:
+            return True
+        return size is not None and row["size"] is not None and row["size"] != size
+
+    def search_downloads(self, keyword: str) -> list[str]:
+        like = f"%{keyword}%"
+        rows = self._conn.execute(
+            "SELECT local_path FROM download WHERE status='done' "
+            "AND (local_path LIKE ? OR course_id LIKE ?) ORDER BY local_path",
+            (like, like),
+        ).fetchall()
+        return [r["local_path"] for r in rows]
+
+    def is_pending_archive_path(self, path):
+        return self._conn.execute(
+            "SELECT 1 FROM pending_archive WHERE source=? OR destination=? LIMIT 1", (path, path)
+        ).fetchone() is not None
+
+    def pending_archives(self, course_id, root=None):
+        return self._conn.execute(
+            "SELECT p.* FROM pending_archive p JOIN download d USING(att_key) "
+            "WHERE d.course_id=? AND (? IS NULL OR p.root=?)", (course_id, root, root)
+        ).fetchall()
+
+    def finish_archive(self, key):
+        self._conn.execute("DELETE FROM pending_archive WHERE att_key=?", (key,))
+
+    def set_archive_destination(self, key, destination):
+        self._conn.execute("UPDATE pending_archive SET destination=? WHERE att_key=?", (destination, key))
+
+    def remember_layout(self, key, root, rule):
+        self._conn.execute("UPDATE download SET layout_root=?, rule_directory=? WHERE att_key=?",
+                           (root, rule, key))
+
+    def record_download(
+        self, att_key, course_id, local_path, src_modified, size, now, status="done", *,
+        layout_root=None, rule_directory=None, archive=None, origin=None,
+    ) -> None:
+        with self._transaction():
+            self._conn.execute(
+                "INSERT INTO download(att_key, course_id, local_path, src_modified_utc, size, "
+                "status, updated_at, layout_root, rule_directory) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(att_key) DO UPDATE SET local_path=excluded.local_path, "
+                "src_modified_utc=excluded.src_modified_utc, size=excluded.size, "
+                "status=excluded.status, updated_at=excluded.updated_at, "
+                "layout_root=excluded.layout_root, rule_directory=excluded.rule_directory",
+                (att_key, course_id, local_path, src_modified, size, status, now, layout_root, rule_directory),
+            )
+            if origin is not None:
+                self.remember_origin(att_key, *origin)
+            if archive:
+                self._conn.execute(
+                    "INSERT INTO pending_archive(att_key, root, current_path, source, destination, identity) "
+                    "VALUES(?, ?, ?, ?, ?, ?)", (att_key, layout_root, local_path, *archive),
+                )
