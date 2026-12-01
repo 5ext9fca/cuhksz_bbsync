@@ -5,7 +5,6 @@
 """
 from __future__ import annotations
 
-import re
 import shutil
 import tempfile
 import time
@@ -13,22 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .archive import finish_archive, prepare_archive, rule_relocated
-from .filenames import candidates, digest
-from .platform import is_windows
-
-_ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-_WINDOWS_RESERVED = {
-    "CON", "PRN", "AUX", "NUL",
-    *(f"COM{i}" for i in range(1, 10)),
-    *(f"LPT{i}" for i in range(1, 10)),
-}
-
-
-def _safe(name: str) -> str:
-    value = _ILLEGAL.sub("_", name).strip().rstrip(".") or "_"
-    if is_windows() and value.split(".", 1)[0].upper() in _WINDOWS_RESERVED:
-        value = f"_{value}"
-    return value
+from .placement import _safe, available_target, blackboard_folder, course_base, target_directory
 
 
 @dataclass
@@ -40,24 +24,6 @@ class MirrorResult:
     failed: int = 0
     files: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
-
-
-def course_base(course, dest, layout=None, explicit_dest=False):
-    if layout and layout.root and not explicit_dest:
-        return layout.root
-    return Path(dest).expanduser() / _safe(course.course_id or course.id)
-
-
-def available_target(folder, filename, store, key, previous, source, reserved=()):
-    if (previous and previous.parent == folder and store.path_owner(str(previous)) == key and not previous.is_symlink()
-            and (previous.is_file() or not previous.exists())):
-        return previous
-    original = folder / _safe(filename)
-    for target in candidates(original):
-        if target in reserved or target.is_symlink() or store.path_owner(str(target)) or store.is_pending_archive_path(str(target)):
-            continue
-        if not target.exists() or target.is_file() and digest(target) == digest(source):
-            return target
 
 
 def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False) -> MirrorResult:
@@ -99,20 +65,13 @@ def _mirror(client, store, course, dest, now, layout, explicit_dest):
             continue
         if not atts:
             continue
-        folder = base.joinpath(*[_safe(a) for a in ancestors])
+        folder = blackboard_folder(base, ancestors)
         pending = []
         for att in atts:
             att_key = f"att:{course.id}:{content.id}:{att.id}"
             existing = store.get_download(att_key)
             previous = Path(existing["local_path"]) if existing else None
-            relative = layout.match_directory(att.file_name) if layout else None
-            rule = str(relative) if relative is not None else None
-            if layout:
-                directory = base / relative if relative is not None else folder
-                if not directory.resolve().is_relative_to(base.resolve()):
-                    raise ValueError(f"目录超出课程目录: {directory}")
-            else:
-                directory = folder
+            _, rule, directory = target_directory(base, folder, att.file_name, layout)
             fresh = not store.need_download(att_key, content.modified, None)
             if (fresh and previous and previous.parent == directory
                     and previous.is_file() and not previous.is_symlink()):

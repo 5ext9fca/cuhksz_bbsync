@@ -9,7 +9,8 @@ from pathlib import Path
 from .auth import login as adfs_login
 from .bbclient import API, BB, BbClient
 from .config import DEFAULT_CONFIG_TOML, AppPaths, load_config, make_course_filter
-from .downloader import course_base, mirror
+from .downloader import mirror
+from .placement import course_base
 from .errors import TransportError
 from .notifier import MacNotifier, deliver_pending
 from .platform import default_download_dir, is_windows

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from .archive import finish_archive, prepare_archive, rule_relocated
 from .config import AppPaths, load_config, load_course_layout
 from .daemon import lock
-from .downloader import _safe, available_target, course_base
+from .placement import available_target, blackboard_folder, course_base, target_directory
 from .filenames import digest
 from .store import Store, now_utc
 
@@ -50,10 +50,9 @@ def placement(row, store, root, layout, reserved):
         folder = root / source.parent.relative_to(row["layout_root"])
     else:
         original = row["filename"]
-        folder = root.joinpath(*map(_safe, json.loads(row["ancestors"])))
-    index, rule = layout.match_rule(original) if layout else (None, None)
-    directory = root / rule if rule is not None else folder
-    if not directory.resolve().is_relative_to(root.resolve()) or directory.resolve() != directory.absolute():
+        folder = blackboard_folder(root, json.loads(row["ancestors"]))
+    index, rule, directory = target_directory(root, folder, original, layout)
+    if directory.resolve() != directory.absolute():
         raise ValueError(f"目标目录包含链接或越界 {directory}")
     if any(p.exists() and not p.is_dir() for p in (directory, *directory.parents)):
         raise ValueError(f"目标目录被文件占用 {directory}")
@@ -65,7 +64,7 @@ def placement(row, store, root, layout, reserved):
         raise ValueError("旧文件无法安全归档")
     if archive:
         reserved.add(Path(archive[1]))
-    return source, target, index, str(rule) if rule is not None else None, archive
+    return source, target, index, rule, archive
 
 
 def apply_file(store, row, root, source, target, rule, archive):

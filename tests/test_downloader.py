@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from bbsync import downloader
+from bbsync import placement
 from bbsync.downloader import mirror
 from bbsync.models import Attachment, Content, Course
 from bbsync.store import Store
@@ -70,7 +70,37 @@ def test_filename_collision_suffixed(tmp_path):
 
 
 def test_windows_reserved_names_are_made_safe(monkeypatch):
-    monkeypatch.setattr(downloader, "is_windows", lambda: True)
-    assert downloader._safe("CON.txt") == "_CON.txt"
-    assert downloader._safe("Lpt1") == "_Lpt1"
-    assert downloader._safe("lecture?.pdf") == "lecture_.pdf"
+    monkeypatch.setattr(placement, "is_windows", lambda: True)
+    assert placement._safe("CON.txt") == "_CON.txt"
+    assert placement._safe("Lpt1") == "_Lpt1"
+    assert placement._safe("lecture?.pdf") == "lecture_.pdf"
+
+
+def test_online_and_offline_choose_same_paths(tmp_path, monkeypatch):
+    from contextlib import closing
+    from bbsync import cli
+    from bbsync.config import AppPaths, load_course_layout
+
+    paths = AppPaths(tmp_path)
+    paths.ensure_dirs()
+    directory = paths.root / "courses"
+    directory.mkdir(exist_ok=True)
+    (directory / "MAT3007.toml").write_text("[[rules]]\nfilename_contains='hw'\ndirectory='work'")
+    layout = load_course_layout(directory, COURSE.course_id)
+    client = FakeClient(
+        [([key], Content(key, key, "document", modified="m")) for key in ("a", "b")],
+        {key: [Attachment(key, "hw.pdf")] for key in ("a", "b")},
+    )
+    online = tmp_path / "online"
+    with closing(Store()) as store:
+        assert mirror(client, store, COURSE, online, now=NOW, layout=layout).downloaded == 2
+        expected = {r["att_key"]: Path(r["local_path"]).relative_to(online)
+                    for r in store.local_attachments()}
+    offline = tmp_path / "offline"
+    paths.config_path.write_text(f"[download]\ndest='{offline}'")
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
+    with closing(Store(paths.db_path)) as store:
+        assert mirror(client, store, COURSE, offline, now=NOW).downloaded == 2
+        assert cli.main(["config", "preview"]) == cli.main(["config", "apply"]) == 0
+        assert {r["att_key"]: Path(r["local_path"]).relative_to(offline)
+                for r in store.local_attachments()} == expected
