@@ -5,16 +5,14 @@
 """
 from __future__ import annotations
 
-import shutil
-import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .files.execute import Transfer, execute
 from .files.plan import AttachmentSource, RegisteredFile, plan
-from .archive import finish_archive, prepare_archive, rule_relocated
-from .placement import _safe, available_target, blackboard_folder, course_base, target_directory
+from .archive import finish_archive, prepare_archive
+from .placement import blackboard_folder, course_base
 
 
 @dataclass
@@ -48,7 +46,14 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
                 blocked.add(entry["att_key"])
                 res.failed += 1
                 res.errors.append(f"归档 {entry['source']}：{exc}")
-    for ancestors, content in (client.walk_contents(course.id) if contents is None else contents):
+    if contents is None:
+        try:
+            contents = list(client.walk_contents(course.id))
+        except Exception as exc:
+            res.failed += 1
+            res.errors.append(f"contents {course.course_id}: {type(exc).__name__}")
+            return res
+    for ancestors, content in contents:
         if content.handler == "resource/x-bb-folder":
             continue  # 文件夹本身无附件，跳过(也省一次请求)
         try:
@@ -65,28 +70,32 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
             att_key = f"att:{course.id}:{content.id}:{att.id}"
             existing = store.get_download(att_key)
             previous = Path(existing["local_path"]) if existing else None
-            placement = plan(AttachmentSource(att_key, att.file_name, folder),
-                             RegisteredFile(previous, existing), base, layout, explicit_dest)
-            rule, directory = placement.rule, placement.directory
-            fresh = not store.need_download(att_key, content.modified, None)
-            if (fresh and previous and previous.parent == directory
-                    and previous.is_file() and not previous.is_symlink()):
-                if (existing["layout_root"], existing["rule_directory"]) != (layout_root, rule):
-                    store.remember_layout(att_key, layout_root, rule)
-                store.remember_origin(att_key, course.course_id or course.id, att.file_name, ancestors)
-                res.skipped += 1
-                continue
-            if att_key in blocked and previous.parent != directory:
-                continue
-            relocate = placement.relocate
-            item = store.enqueue_download(course.course_id or course.id, att.file_name)
-            pending.append((item, att, att_key, directory, previous, fresh, rule, relocate))
-        for item, att, att_key, directory, previous, fresh, rule, relocate in pending:
             try:
-                archive = prepare_archive(root, previous.relative_to(base), att_key, store) if relocate else None
-                directory.mkdir(parents=True, exist_ok=True)
-                copied = (fresh and previous and previous.is_file() and not previous.is_symlink()
-                          and (not relocate or archive is not None))
+                fresh = not store.need_download(att_key, content.modified, None)
+                placement = plan(AttachmentSource(att_key, att.file_name, folder),
+                                 RegisteredFile(previous, existing, fresh), base, layout, explicit_dest)
+                if placement.action == "skip":
+                    if (existing["layout_root"], existing["rule_directory"]) != (layout_root, placement.rule):
+                        store.remember_layout(att_key, layout_root, placement.rule)
+                    store.remember_origin(att_key, course.course_id or course.id, att.file_name, ancestors)
+                    res.skipped += 1
+                    continue
+                if att_key in blocked:
+                    continue
+                archive = None
+                if placement.relocate:
+                    archive = prepare_archive(root, previous.relative_to(base), att_key, store)
+                transfer = Transfer(att_key, course.id, att.file_name, content.modified, previous,
+                                    placement.directory, root, layout_root, placement.rule, archive,
+                                    (course.course_id or course.id, att.file_name, ancestors))
+                copied = placement.action == "copy" and (not placement.relocate or archive is not None)
+                item = store.enqueue_download(course.course_id or course.id, att.file_name)
+                pending.append((item, att, transfer, copied))
+            except Exception as exc:
+                res.failed += 1
+                res.errors.append(f"{att.file_name}: {exc}")
+        for item, att, transfer, copied in pending:
+            try:
                 store.set_transfer_state(item, "copying" if copied else "downloading")
                 last_update = float("-inf")
 
@@ -96,10 +105,6 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
                     if tick - last_update >= 1:
                         store.update_transfer(queue_item, written, total)
                         last_update = tick
-
-                transfer = Transfer(att_key, course.id, att.file_name, content.modified, previous,
-                                    directory, root, layout_root, rule, archive,
-                                    (course.course_id or course.id, att.file_name, ancestors))
 
                 def download(staged):
                     client.download_attachment(course.id, content.id, att.id, str(staged), progress=progress)

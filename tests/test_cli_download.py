@@ -2,11 +2,19 @@ from pathlib import Path
 
 import pytest
 
-from bbsync.cli import format_courses, pick_course, run_download
+from bbsync.cli import format_courses
+from bbsync.sync import pick_course
+from bbsync.config import load_course_layout
+from bbsync.downloader import mirror
 from bbsync.models import Attachment, Content, Course
 from bbsync.store import Store
 
 NOW = "2026-06-28T00:00:00.000Z"
+
+
+def run_download(client, store, course, dest, *, now, paths=None, explicit_dest=False):
+    layout = load_course_layout(paths.root / "courses", course.course_id) if paths else None
+    return mirror(client, store, course, dest, now=now, layout=layout, explicit_dest=explicit_dest)
 
 
 def _course(code):
@@ -45,7 +53,7 @@ class DLClient:
 def test_run_download_summary(tmp_path):
     s = Store(":memory:")
     out = run_download(DLClient(), s, _course("MAT3007:Opt"), tmp_path, now=NOW)
-    assert "新下载 1" in out
+    assert out.downloaded == 1
     assert (tmp_path / "MAT3007_Opt" / "Content" / "slides1.pdf").exists()
 
 
@@ -86,18 +94,18 @@ directory = "Other"
                 raise OSError("disk full")
 
             failure.setattr("bbsync.files.execute.shutil.copy2", copy_error)
-            assert "失败 1" in download()
+            assert download().failed == 1
             assert store.search_downloads("slides") == [str(old)]
-        assert "本机复制 1" in download()
-        assert "跳过(已最新) 1" in download()
+        assert download().copied == 1
+        assert download().skipped == 1
     assert [row["state"] for row in store.download_queue()] == ["copied", "failed", "done"]
     relocated = lectures / "slides1 (2).pdf"
     assert store.search_downloads("slides") == [str(relocated)]
     assert relocated.read_bytes() == old.read_bytes()
     assert conflict.read_bytes() == b"user"
     relocated.unlink()
-    assert "新下载 1" in download()
-    assert "本机复制 1" in download(explicit_dest=True)
+    assert download().downloaded == 1
+    assert download(explicit_dest=True).copied == 1
     assert (dest / "MAT3007_Opt/Lectures/slides1.pdf").is_file()
 
 
@@ -129,9 +137,9 @@ def test_download_entry_uses_course_config(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     (directory / "MAT3007.toml").write_text('root = "~/Course/MAT3007"')
-    store = Store(":memory:")
-    from contextlib import nullcontext
-    monkeypatch.setattr(cli, "_authed", lambda: nullcontext((client, store, paths)))
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.sync, "load_credentials", lambda: None)
+    monkeypatch.setattr(cli.sync, "authenticated_client", lambda *_: client)
     cli.cmd_download(SimpleNamespace(ref="MAT3007", dest=None))
     summary = capsys.readouterr().out
     root = tmp_path / "Course/MAT3007"
@@ -208,17 +216,17 @@ def test_archive_follows_rule_changes(archive_course):
     conflict = root / "archive/Content/slides1.pdf"
     conflict.parent.mkdir(parents=True)
     conflict.write_bytes(b"user")
-    assert "归档 1" in sync("Lectures")
+    assert sync("Lectures").archived == 1
     assert not old.exists()
     assert first.read_bytes() == conflict.with_name("slides1 (2).pdf").read_bytes() == b"x"
     assert conflict.read_bytes() == b"user"
-    assert "归档 1" in sync("Slides")
+    assert sync("Slides").archived == 1
     assert not first.exists()
     assert (root / "archive/Lectures/slides1.pdf").read_bytes() == b"x"
-    assert "归档 1" in sync()
+    assert sync().archived == 1
     assert (root / "archive/Slides/slides1.pdf").read_bytes() == old.read_bytes()
     assert store.search_downloads("slides") == [str(old)]
-    assert "归档 0" in sync()
+    assert sync().archived == 0
 
 
 def test_archive_remote_update_and_missing_source(archive_course, monkeypatch):
@@ -228,12 +236,12 @@ def test_archive_remote_update_and_missing_source(archive_course, monkeypatch):
     monkeypatch.setattr(client, "walk_contents", lambda _: iter([
         (["Content"], Content("_d1", "Slides", "resource/x-bb-document", modified="new"))
     ]))
-    assert "归档 1" in sync("Lectures")
+    assert sync("Lectures").archived == 1
     assert (root / "archive/Content/slides1.pdf").read_bytes() == b"previous version"
     current = root / "Lectures/slides1.pdf"
     assert current.read_bytes() == b"x"
     current.unlink()
-    assert "归档 0" in sync("Slides")
+    assert sync("Slides").archived == 0
     assert (root / "Slides/slides1.pdf").read_bytes() == b"x"
 
 
@@ -247,10 +255,10 @@ def test_archive_recovers_once(archive_course, monkeypatch, interruption):
             m.setattr("bbsync.files.execute.finish_archive", fail)
         else:
             m.setattr(store, "finish_archive", fail)
-        assert "失败 1" in sync("Lectures")
+        assert sync("Lectures").failed == 1
     assert store.search_downloads("slides") == [str(root / "Lectures/slides1.pdf")]
-    assert "归档 1" in sync("Lectures")
-    assert "归档 0" in sync("Lectures")
+    assert sync("Lectures").archived == 1
+    assert sync("Lectures").archived == 0
     assert not (root / "Content/slides1.pdf").exists()
     assert list((root / "archive/Content").iterdir()) == [root / "archive/Content/slides1.pdf"]
 
@@ -261,23 +269,23 @@ def test_archive_refuses_symlink_and_replaced_source(archive_course):
     outside.mkdir()
     archive = root / "archive"
     archive.symlink_to(outside, target_is_directory=True)
-    assert "失败 1" in sync("Lectures")
+    assert sync("Lectures").failed == 1
     assert not list(outside.iterdir())
     old = root / "Content/slides1.pdf"
     assert old.read_bytes() == b"x"
     archive.unlink()
     old.unlink()
     old.write_bytes(b"user")
-    assert "失败 1" in sync("Lectures")
+    assert sync("Lectures").failed == 1
     assert old.read_bytes() == b"user"
 
 
 def test_explicit_dest_preserves_source_even_within_root(archive_course):
     root, _, _, sync = archive_course
     # The explicit parent happens to select the same course root.
-    assert "归档 0" in sync("Export", explicit_dest=True)
+    assert sync("Export", explicit_dest=True).archived == 0
     assert (root / "Content/slides1.pdf").read_bytes() == b"x"
-    assert "归档 0" in sync("Lectures")
+    assert sync("Lectures").archived == 0
     assert (root / "Export/slides1.pdf").read_bytes() == b"x"
 
 
@@ -287,10 +295,10 @@ def test_failed_local_copy_keeps_original_mapping(archive_course, monkeypatch):
         raise OSError("disk full")
     with monkeypatch.context() as m:
         m.setattr("bbsync.files.execute.shutil.copy2", fail)
-        assert "失败 1" in sync("Lectures")
+        assert sync("Lectures").failed == 1
     assert store.search_downloads("slides") == [str(root / "Content/slides1.pdf")]
     assert not (root / "archive").exists()
-    assert "归档 1" in sync("Lectures")
+    assert sync("Lectures").archived == 1
 
 
 def test_cross_device_archive_recovers_after_copy(archive_course, monkeypatch):
@@ -315,9 +323,27 @@ def test_cross_device_archive_recovers_after_copy(archive_course, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr("bbsync.archive.os.link", cross_device)
         m.setattr(Path, "unlink", interrupt)
-        assert "失败 1" in sync("Lectures")
+        assert sync("Lectures").failed == 1
     archived = root / "archive/Content/slides1.pdf"
     assert not archived.samefile(source)
-    assert "归档 1" in sync("Lectures")
+    assert sync("Lectures").archived == 1
     assert not source.exists()
     assert list(archived.parent.iterdir()) == [archived]
+
+
+def test_pending_archive_recovers_under_original_root_after_config_change(archive_course, monkeypatch):
+    from bbsync.config import AppPaths
+
+    root, store, client, sync = archive_course
+    def interrupt(*args):
+        raise OSError("archive interrupted")
+    with monkeypatch.context() as patch:
+        patch.setattr("bbsync.files.execute.finish_archive", interrupt)
+        assert sync("Lectures").failed == 1
+    new_root = root.parent / "new"
+    paths = AppPaths(root.parent)
+    (paths.root / "courses/MAT3007.toml").write_text(f'root="{new_root.as_posix()}"')
+    result = run_download(client, store, _course("MAT3007"), paths.root, now=NOW, paths=paths)
+    assert (result.archived, result.copied, result.failed) == (1, 1, 0)
+    assert (root / "archive/Content/slides1.pdf").read_bytes() == b"x"
+    assert store.search_downloads("slides") == [str(new_root / "Content/slides1.pdf")]

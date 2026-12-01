@@ -217,7 +217,7 @@ def test_first_baseline_failure_rolls_back_dimension(store):
     assert store.baseline_established("fictional_course", "columns")
 
 
-@pytest.mark.parametrize(("kind", "expected"), [("scan", 0), ("sync", 1)])
+@pytest.mark.parametrize(("kind", "expected"), [("scan", 3), ("sync", 3)])
 def test_partial_dimension_cli_exit_code(tmp_path, monkeypatch, kind, expected):
     from types import SimpleNamespace
     from bbsync import cli, sync
@@ -249,9 +249,37 @@ def test_configured_course_excluded_from_scan_is_mirrored(tmp_path, monkeypatch)
     client.get_me = lambda: SimpleNamespace(id=UID)
     monkeypatch.setattr(sync, "load_credentials", lambda: None)
     monkeypatch.setattr(sync, "authenticated_client", lambda *_: client)
-    _, partial = sync.run_online(paths, "sync")
-    assert not partial
+    assert sync.run_online(paths, "sync").exit_code == 0
     from contextlib import closing
     with closing(Store(paths.db_path)) as store:
         assert store.browse_roster()["items"] == []
         assert [row["course_code"] for row in store.online_report()["downloads"]] == ["DEMO101"]
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_sync_reuses_only_complete_trees(tmp_path, monkeypatch, interrupted):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from bbsync import sync
+    from bbsync.config import AppPaths
+    from bbsync.models import Content
+
+    paths = AppPaths(tmp_path)
+    directory = tmp_path / "courses"
+    directory.mkdir()
+    (directory / "DEMO101.toml").touch()
+    client = FixtureClient()
+    client.get_me = Mock(return_value=SimpleNamespace(id=UID))
+    client.list_courses = Mock(wraps=client.list_courses)
+    def first():
+        if interrupted:
+            yield [], Content("doc", "Document", "document")
+            raise OSError("incomplete")
+    client.walk_contents = Mock(side_effect=[first(), iter(())])
+    monkeypatch.setattr(sync, "authenticated_client", lambda *_: client)
+    monkeypatch.setattr(sync, "load_credentials", lambda: None)
+    result = sync.run_online(paths, "sync")
+    assert result.exit_code == (3 if interrupted else 0)
+    assert client.walk_contents.call_count == (2 if interrupted else 1)
+    client.get_me.assert_called_once()
+    client.list_courses.assert_called_once()

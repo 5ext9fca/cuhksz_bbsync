@@ -101,6 +101,6 @@ def test_online_and_offline_choose_same_paths(tmp_path, monkeypatch):
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
     with closing(Store(paths.db_path)) as store:
         assert mirror(client, store, COURSE, offline, now=NOW).downloaded == 2
-        assert cli.main(["config", "preview"]) == cli.main(["config", "apply"]) == 0
+        assert cli.main(["files", "preview"]) == cli.main(["files", "apply"]) == 0
         assert {r["att_key"]: Path(r["local_path"]).relative_to(offline)
                 for r in store.local_attachments()} == expected

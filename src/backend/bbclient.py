@@ -13,7 +13,8 @@ API = "/learn/api/public/v1"
 
 
 class BbClient:
-    def __init__(self, transport: Transport, relogin=None):
+    def __init__(self, transport: Transport, relogin=None, verified_identity=None):
+        self._verified_identity = verified_identity
         self._t = transport
         self._relogin = relogin  # 会话失效(401)时重登的回调
 
@@ -71,7 +72,8 @@ class BbClient:
         return results
 
     def get_me(self) -> Me:
-        j = self._get_json(f"{API}/users/me")
+        j = self._verified_identity or self._get_json(f"{API}/users/me")
+        self._verified_identity = None
         return Me(
             id=j["id"],
             user_name=j.get("userName", ""),

@@ -25,6 +25,20 @@ class Store(BrowseQueries, TaskStore, ScanStore, RunReports, AttachmentStore):
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._init_schema()
 
+    @classmethod
+    def preview(cls, path):
+        """Migrate an in-memory snapshot so preview never writes the profile."""
+        from contextlib import closing
+        snapshot = cls()
+        try:
+            with closing(sqlite3.connect(Path(path).absolute().as_uri() + "?mode=ro", uri=True)) as source:
+                source.backup(snapshot._conn)
+            snapshot._init_schema()
+        except BaseException:
+            snapshot.close()
+            raise
+        return snapshot
+
     def _init_schema(self) -> None:
         # 所有建表为 CREATE IF NOT EXISTS，对新库与旧库均幂等（加表即迁移）。
         self._conn.executescript(_SCHEMA.read_text(encoding="utf-8"))

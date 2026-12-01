@@ -110,7 +110,7 @@ def test_authed_valid_identity_keeps_cached_session(cached_auth):
 
 @pytest.mark.parametrize("command, failure", [
     (["tasks"], None), (["find", "slides"], "query"),
-    (["download", "missing"], "selection"), (["download", "1"], "download"),
+    (["files", "pull", "missing"], "selection"), (["files", "pull", "1"], "download"),
 ])
 def test_command_closes_store(tmp_path, monkeypatch, command, failure):
     from types import SimpleNamespace
@@ -123,6 +123,8 @@ def test_command_closes_store(tmp_path, monkeypatch, command, failure):
     monkeypatch.setattr(cli, "Store", lambda _: store)
     monkeypatch.setattr(cli, "load_credentials", Mock())
     monkeypatch.setattr(cli.sync, "authenticated_client", lambda *_: client)
-    monkeypatch.setattr(cli, "run_download", Mock(side_effect=RuntimeError("download")))
+    monkeypatch.setattr(cli.sync, "Store", lambda _: store)
+    monkeypatch.setattr(cli.sync, "load_credentials", Mock())
+    monkeypatch.setattr(cli.sync, "mirror", Mock(side_effect=RuntimeError("download")))
     assert cli.main(command) == int(failure is not None)
     store.close.assert_called_once_with()

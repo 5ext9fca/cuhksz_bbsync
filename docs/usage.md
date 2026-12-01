@@ -27,7 +27,7 @@ bbsync daemon uninstall
 
 日志位于 `~/.bbsync/bbsync.log`。设置 `BBSYNC_HOME` 可以切换配置、日志与数据库目录，服务管理命令应使用安装时的同一目录。手动扫描或下载若遇到其他同步正在运行，等待该轮结束后再执行。
 
-看板的「下载队列」会显示当前配置目录下 daemon、`bbsync sync` 和 `bbsync download` 发现的待处理附件。下载时显示已写入大小，能确定总大小时同时显示百分比。最近结束的 20 项会保留，方便查看失败或中断的文件。
+看板的「下载队列」会显示当前配置目录下 daemon、`bbsync sync` 和 `bbsync files pull` 发现的待处理附件。下载时显示已写入大小，能确定总大小时同时显示百分比。最近结束的 20 项会保留，方便查看失败或中断的文件。
 
 ## 按课程保存课件
 
@@ -41,7 +41,7 @@ filename_contains = "Lecture"
 directory = "Lectures"
 ```
 
-运行 `bbsync download ECE3200`，文件名包含 `Lecture` 的附件会直接保存到 `~/Course/ECE3200/Lectures/`。可重复添加 `[[rules]]`，按顺序取第一条命中的规则，匹配忽略大小写。未命中的附件保留 Blackboard 文件夹结构。考试资料也遵循同一规则；如需集中归档，请在该课程的 TOML 中配置目标目录。
+运行 `bbsync files pull ECE3200`，文件名包含 `Lecture` 的附件会直接保存到 `~/Course/ECE3200/Lectures/`。可重复添加 `[[rules]]`，按顺序取第一条命中的规则，匹配忽略大小写。未命中的附件保留 Blackboard 文件夹结构。考试资料也遵循同一规则；如需集中归档，请在该课程的 TOML 中配置目标目录。
 
 按编号归档时可用 Python 正则表达式。每条规则在 `filename_contains` 和 `filename_regex` 中任选一项。正则搜索文件名，`^` 表示开头。用 TOML 单引号保留反斜杠，目录里的 `{num}` 引用同一条正则的命名捕获组。
 
@@ -85,7 +85,7 @@ directory = "Labs/Lab{num}"
 | `bbsync tasks` / `bbsync pending` | 查看任务 / 查看待批改作业 |
 | `bbsync done N` / `bbsync undone N` | 标记第 N 项完成 / 撤销；先用 `tasks` 确认编号 |
 | `bbsync courses` | 查看在读课程及编号 |
-| `bbsync download MAT3007` | 下载课程代码匹配的资料，也可使用课程编号 |
+| `bbsync files pull MAT3007` | 下载课程代码匹配的资料，也可使用课程编号 |
 | `bbsync find slides` | 按关键词检索本地下载记录 |
 | `bbsync dashboard` | 启动网页看板；可用 `--port 8766` 更换端口 |
 | `bbsync config` / `bbsync doctor` | 查看配置 / 本地自检 |
@@ -107,10 +107,19 @@ directory = "Labs/Lab{num}"
 
 ## 离线预览与整理课件
 
-修改本机规则或导入快照后，可先运行 `bbsync config preview MAT3007`，查看每份课件的现有位置、命中规则、目标位置与归档路径，再运行 `bbsync config apply MAT3007` 应用。两个命令均无需登录或连接 Blackboard。省略课程参数可处理所有有本地附件和课程 TOML 的课程。删除课程 TOML 后，也可显式指定课程，将附件放回全局下载目录下对应的 BB 目录。
+修改本机规则或导入快照后，可先运行 `bbsync files preview MAT3007`，查看每份课件的现有位置、命中规则、目标位置与归档路径，再运行 `bbsync files apply MAT3007` 应用。两个命令均无需登录或连接 Blackboard。省略课程参数可处理所有有本地附件和课程 TOML 的课程。删除课程 TOML 后，也可显式指定课程，将附件放回全局下载目录下对应的 BB 目录。
 
 同一课程根目录内修改规则会归档旧文件，更换根目录会保留原件。命令会列出缺失文件和无法确定原始位置的旧记录，有未处理项时返回非零退出码。升级后运行一次在线下载或同步，即使文件已经是最新版，也会补齐原始附件信息。
 
 ## 同步结果与更新时间
 
 看板显示最近一次在线扫描、手动同步或定时同步的起止时间和结果。展开摘要可查看各课程作业与成绩、公告、课件目录的数据更新时间和本轮同步结果。某项读取失败时，会保留最近一次成功写入的数据和时间；从未成功的项目显示「暂无记录」。离线整理不会改变这些时间。
+
+### 命令迁移与退出码
+
+旧命令 `bbsync download REF --dest DIR` 迁移为 `bbsync files pull REF --dest DIR`。
+原 `bbsync config preview [COURSE]` 和 `bbsync config apply [COURSE]` 改为
+`bbsync files preview [COURSE]` 和 `bbsync files apply [COURSE]`。
+
+`scan`、`sync` 与三个 `files` 命令返回 0 表示成功（包括空结果），3 表示部分完成，
+1 表示失败或工作锁占用。参数用法错误返回 2。

@@ -123,7 +123,7 @@ def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
     client = SimpleNamespace(get_me=lambda: SimpleNamespace(id="u"), list_courses=lambda _: courses)
     monkeypatch.setattr(cli.sync, "load_credentials", lambda: None)
     monkeypatch.setattr(cli.sync, "authenticated_client", lambda *_: client)
-    monkeypatch.setattr(cli.sync, "_scan_report", lambda *a, **kw: ("scan ok", False))
+    monkeypatch.setattr(cli.sync, "_scan_report", lambda *a, **kw: cli.sync.ScanResult())
     seen = []
 
     def mirror(client, store, course, dest, **kwargs):
@@ -131,26 +131,25 @@ def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
         return SimpleNamespace(downloaded=1, skipped=0, copied=0, archived=0, failed=0, errors=[])
 
     monkeypatch.setattr(cli.sync, "mirror", mirror)
-    assert cli.sync.run_online(paths, "sync") == ("scan ok", False)
+    assert cli.sync.run_online(paths, "sync").state == "ok"
     folder = tmp_path / "courses"
     folder.mkdir(exist_ok=True)
     (folder / "BAD.toml").write_text("root = false")
     (folder / "GOOD.toml").write_text("")
-    summary, failed = cli.sync.run_online(paths, "sync")
-    assert failed and "BAD.toml" in summary
+    result = cli.sync.run_online(paths, "sync")
+    assert result.state == "partial" and "BAD.toml" in result.render()
     assert seen == ["GOOD"]
     def scan_failure(*args, **kwargs):
         raise RuntimeError("scan failed")
 
     monkeypatch.setattr(cli.sync, "_scan_report", scan_failure)
-    summary, partial = cli.sync.run_online(paths, "daemon")
-    assert partial and "scan failed" in summary
+    result = cli.sync.run_online(paths, "daemon")
+    assert result.state == "partial" and "scan failed" in result.render()
     from contextlib import closing
     from bbsync.store import Store
     with closing(Store(paths.db_path)) as store:
         report = store.online_report()
         assert (report["kind"], report["state"]) == ("daemon", "partial")
         (folder / "GOOD.toml").write_text("root = false")
-        with pytest.raises(RuntimeError, match="scan failed"):
-            cli.sync.run_online(paths, "sync")
+        assert cli.sync.run_online(paths, "sync").state == "failed"
         assert store.online_report()["state"] == "failed"

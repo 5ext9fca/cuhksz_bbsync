@@ -116,10 +116,10 @@ class ScanJob:
         except (OSError, ValueError):
             self._finish("failed", "扫描进程已结束，但无法读取结果。请重新扫描确认。")
             return
-        if result != 0:
+        if result == 3:
+            self._finish("partial", output or "扫描部分完成。")
+        elif result != 0:
             self._finish("failed", output or f"扫描未完成（退出码 {result}），请检查登录与网络。")
-        elif "部分维度失败" in output:
-            self._finish("partial", output)
         else:
             self._finish("succeeded", output or "扫描完成，清单已更新。")
 

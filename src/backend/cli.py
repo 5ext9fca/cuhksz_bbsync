@@ -9,10 +9,9 @@ from pathlib import Path
 
 from .auth import login as adfs_login
 from . import sync
+from .logging_setup import redact
 from .bbclient import BbClient
 from .config import DEFAULT_CONFIG_TOML, AppPaths, load_config
-from .downloader import mirror
-from .placement import course_base
 from .platform import default_download_dir, is_windows
 from .secrets import Credentials, load_credentials, store_credentials
 from .store import Store, now_utc, parse_utc
@@ -59,7 +58,8 @@ def run_whoami(transport: Transport, creds: Credentials, login_fn=adfs_login) ->
 
 
 def run_scan(client, store, notifier, **kwargs) -> str:
-    return sync._scan_report(client, store, notifier, **kwargs)[0]
+    from .outcome import render_scan
+    return render_scan(sync._scan_report(client, store, notifier, **kwargs))
 
 
 def format_tasks(tasks: list[dict], now: str) -> str:
@@ -115,38 +115,6 @@ def format_courses(courses: list) -> str:
     return "\n".join(f"[{i}] {c.course_id}" for i, c in enumerate(courses, 1))
 
 
-def pick_course(courses: list, ref: str):
-    """按编号(1 起)或课程代码子串选课。"""
-    if ref.isdigit():
-        i = int(ref)
-        if 1 <= i <= len(courses):
-            return courses[i - 1]
-        raise ValueError(f"课程编号 {i} 超出范围（共 {len(courses)} 门）")
-    matches = [c for c in courses if ref.lower() in (c.course_id or "").lower()]
-    if len(matches) == 1:
-        return matches[0]
-    if not matches:
-        raise ValueError(f"未找到匹配课程: {ref}（用 bbsync courses 查看）")
-    raise ValueError("匹配到多门：" + ", ".join(m.course_id for m in matches) + "，请用编号")
-
-
-def run_download(client, store, course, dest, *, now: str, paths=None, explicit_dest=False) -> str:
-    from .config import load_course_layout
-
-    layout = None
-    if paths:
-        layout = load_course_layout(paths.root / "courses", course.course_id or course.id)
-    base = course_base(course, dest, layout, explicit_dest)
-    res = mirror(client, store, course, dest, now=now, layout=layout, explicit_dest=explicit_dest)
-    lines = [
-        f"下载完成：{course.course_id} → {base}",
-        f"  新下载 {res.downloaded}，本机复制 {res.copied}，归档 {res.archived}，跳过(已最新) {res.skipped}，失败 {res.failed}",
-    ]
-    if res.errors:
-        lines.append("  错误：" + "; ".join(res.errors[:5]))
-    return "\n".join(lines)
-
-
 def resolve_setup_credentials(env: dict, stdin_text: str | None = None):
     """非交互获取凭据：优先环境变量 BBSYNC_USERNAME/PASSWORD，其次 stdin 两行。
     都没有则返回 (None, None)，由调用方回退到交互式。"""
@@ -198,10 +166,10 @@ def cmd_setup(args) -> int:
             raise RuntimeError(f"验证失败：{exc}。可用 bbsync whoami 重试或 bbsync setup 更换账号。") from exc
         if input("立即同步并打开看板？[Y/n] ").strip().lower() in ("", "y", "yes"):
             result = main(["sync"])
-            if result:
+            if result not in (0, 3):
                 print("可用 bbsync sync 重试，或用 bbsync dashboard 查看已有结果。")
                 return result
-            return cmd_dashboard(argparse.Namespace(port=None))
+            return cmd_dashboard(argparse.Namespace(port=None)) or result
         print("稍后可运行 bbsync sync 和 bbsync dashboard。")
         return 0
     print("已存入系统凭据存储，并重置旧登录状态。请运行 bbsync whoami 验证账号密码。")
@@ -275,14 +243,9 @@ def cmd_courses(_args) -> int:
 
 
 def cmd_download(args) -> int:
-    with _authed() as (client, store, paths):
-        cfg = load_config(paths.config_path)
-        me = client.get_me()
-        active = [c for c in client.list_courses(me.id) if c.is_active]
-        course = pick_course(active, args.ref)
-        dest = Path(args.dest).expanduser() if args.dest else Path(cfg.download_dest).expanduser()
-        print(run_download(client, store, course, dest, now=now_utc(), paths=paths, explicit_dest=bool(args.dest)))
-    return 0
+    result = sync.run_online(AppPaths(), "pull", ref=args.ref, dest=args.dest)
+    print(result.render())
+    return result.exit_code
 
 
 def cmd_dashboard(args) -> int:
@@ -386,7 +349,8 @@ def main(argv=None) -> int:
     p_dash.add_argument("--port", type=int, help="端口(默认 8765)")
     p_dash.set_defaults(fn=cmd_dashboard)
     sub.add_parser("courses", help="列出在读课程(编号)").set_defaults(fn=cmd_courses)
-    p_dl = sub.add_parser("download", help="增量镜像某课程的全部课件")
+    files = sub.add_parser("files", help="下载或整理课件").add_subparsers(dest="action", required=True)
+    p_dl = files.add_parser("pull", help="增量镜像某课程的全部课件")
     p_dl.add_argument("ref", help="课程编号(见 bbsync courses)或课程代码子串")
     p_dl.add_argument("--dest", help=f"下载目录(默认 {DEFAULT_DEST})")
     p_dl.set_defaults(fn=cmd_download)
@@ -399,7 +363,7 @@ def main(argv=None) -> int:
     actions = config.add_subparsers(dest="action")
     from .local_layout import run_layout
     for action, description in (("preview", "预览课件整理"), ("apply", "离线整理本地课件")):
-        command = actions.add_parser(action, help=description)
+        command = files.add_parser(action, help=description)
         command.add_argument("course", nargs="?", help="本地课程代码")
         command.set_defaults(fn=run_layout)
     for action, help_text in (("export", "导出配置快照"), ("import", "合并导入配置快照")):
@@ -412,18 +376,23 @@ def main(argv=None) -> int:
     p_un.add_argument("--purge-db", action="store_true", help="同时删除本地数据库")
     p_un.add_argument("--yes", action="store_true", help="跳过确认")
     p_un.set_defaults(fn=cmd_uninstall)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["download"]:
+        p.error("请使用 bbsync files pull")
+    if argv[:2] in (["config", "preview"], ["config", "apply"]):
+        p.error(f"请使用 bbsync files {argv[1]}")
     args = p.parse_args(argv)
     try:
         if getattr(args, "home", None):
             import os
             os.environ["BBSYNC_HOME"] = args.home
-        if args.cmd in {"download", "repair-filenames"}:
+        if args.cmd == "repair-filenames":
             from .locking import lock
             with lock(AppPaths(), "work"):
                 return args.fn(args)
         return args.fn(args)
     except Exception as e:  # noqa: BLE001
-        print(f"错误：{e}", file=sys.stderr)
+        print(redact(f"错误：{e}"), file=sys.stderr)
         return 1
 
 

@@ -159,7 +159,7 @@ def test_success_finishes_same_attempt_even_without_task_changes(job_harness):
 def test_partial_fetch_is_distinct_from_full_success(job_harness):
     job, popen, _ = job_harness
     job.start()
-    popen.processes[0].finish(0, "扫描完成：2 门在读课。\n⚠ 部分维度失败 1 处：C1/columns\n")
+    popen.processes[0].finish(3, "C1/columns unavailable")
 
     finished = job.snapshot()
 
@@ -415,3 +415,32 @@ def test_failed_close_is_visible_and_can_retry_cleanup(job_harness, monkeypatch,
     assert job.snapshot()["state"] == "failed"
     assert job.start()["state"] == "failed"
     assert len(popen.calls) == 1
+
+
+@pytest.mark.parametrize("code,state", [(0, "succeeded"), (3, "partial"), (1, "failed")])
+def test_real_scan_subprocess_status_ignores_wording(code, state):
+    import sys
+    import time
+    from bbsync.dashboard.scan_job import ScanJob
+    job = ScanJob([sys.executable, "-c", f"print('部分维度失败'); raise SystemExit({code})"],
+                  now_fn=lambda: "now")
+    try:
+        job.start()
+        deadline = time.monotonic() + 5
+        while job.snapshot()["state"] == "running" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert job.snapshot()["state"] == state
+    finally:
+        job.close()
+
+
+def test_real_scan_subprocess_timeout():
+    import sys
+    from bbsync.dashboard.scan_job import ScanJob
+    job = ScanJob([sys.executable, "-c", "import time; time.sleep(60)"], now_fn=lambda: "now", timeout=0)
+    try:
+        job.start()
+        assert job.snapshot()["state"] == "failed"
+        assert "超时" in job.snapshot()["message"]
+    finally:
+        job.close()

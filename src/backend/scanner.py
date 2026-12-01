@@ -17,6 +17,9 @@ from .store import now_utc
 
 @dataclass
 class ScanResult:
+    sent: int = 0
+    archived: int = 0
+    outstanding: int = 0
     new_events: int = 0
     courses_scanned: int = 0
     failures: list[str] = field(default_factory=list)
@@ -64,7 +67,7 @@ def scan(
     uid: str,
     *,
     now: str,
-    courses=None,
+    roster=None,
     trees=None,
     current_terms: set[str] | None = None,
     course_filter: Callable[[Course], bool] | None = None,
@@ -78,7 +81,7 @@ def scan(
     res = ScanResult()
 
     try:
-        courses = [c for c in (client.list_courses(uid) if courses is None else courses) if c.is_active]
+        courses = [c for c in (roster() if roster else client.list_courses(uid)) if c.is_active]
         if current_terms is not None:
             courses = [c for c in courses if c.term_id in current_terms]
         if course_filter is not None:

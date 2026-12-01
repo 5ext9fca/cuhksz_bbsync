@@ -51,3 +51,32 @@ def test_run_whoami_composes_summary():
     assert "示例同学" in summary
     assert "_10000_1" in summary
     assert "在读 1" in summary
+
+
+def test_files_migration_in_subprocess(tmp_path):
+    import os
+    import subprocess
+    import sys
+    env = dict(os.environ, BBSYNC_HOME=str(tmp_path))
+    for old, new in ((["download", "1"], "pull"), (["config", "apply"], "apply"),
+                     (["config", "preview"], "preview")):
+        result = subprocess.run([sys.executable, "-m", "bbsync.cli", *old],
+                                capture_output=True, text=True, env=env)
+        assert result.returncode == 2
+        assert f"bbsync files {new}" in result.stderr
+    for args, code in ((["files", "preview"], 0), (["files", "apply", "missing"], 1)):
+        assert subprocess.run([sys.executable, "-m", "bbsync.cli", *args], env=env).returncode == code
+
+
+def test_locked_profile_rejects_all_run_commands(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from bbsync.config import AppPaths
+    from bbsync.locking import lock
+    with lock(AppPaths(tmp_path), "work"):
+        for args in (["scan"], ["sync"], ["files", "pull", "1"], ["files", "preview"], ["files", "apply"]):
+            result = subprocess.run([sys.executable, "-m", "bbsync.cli", *args], capture_output=True,
+                                    text=True, env=dict(os.environ, BBSYNC_HOME=str(tmp_path)))
+            assert result.returncode == 1
+            assert "work" in result.stderr

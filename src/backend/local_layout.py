@@ -1,8 +1,5 @@
 """Preview and reapply course layouts using only tracked local attachments."""
 import json
-import os
-import shutil
-import tempfile
 from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
@@ -11,11 +8,12 @@ from types import SimpleNamespace
 from .downloader import MirrorResult
 from .files.execute import Transfer, execute as execute_transfer
 from .files.plan import AttachmentSource, RegisteredFile, plan
-from .archive import finish_archive, prepare_archive, rule_relocated
+from .archive import finish_archive, prepare_archive
 from .config import AppPaths, load_config, load_course_layout
 from .locking import lock
-from .placement import available_target, blackboard_folder, course_base, target_directory
-from .filenames import digest
+from .placement import available_target, blackboard_folder, course_base
+from .logging_setup import redact
+from .outcome import RunResult
 from .store import Store, now_utc
 
 
@@ -55,7 +53,7 @@ def placement(row, store, root, layout, reserved):
         original = row["filename"]
         folder = blackboard_folder(root, json.loads(row["ancestors"]))
     decision = plan(AttachmentSource(key, original, folder), RegisteredFile(source, row), root, layout)
-    index, rule, directory = decision.index, decision.rule, decision.directory
+    rule, directory = decision.rule, decision.directory
     if directory.resolve() != directory.absolute():
         raise ValueError(f"目标目录包含链接或越界 {directory}")
     if any(p.exists() and not p.is_dir() for p in (directory, *directory.parents)):
@@ -68,75 +66,79 @@ def placement(row, store, root, layout, reserved):
         raise ValueError("旧文件无法安全归档")
     if archive:
         reserved.add(Path(archive[1]))
-    return source, target, index, rule, archive
-
-
-def apply_file(store, row, root, source, target, rule, archive, result):
-    key = row["att_key"]
-    if target == source:
-        store.remember_layout(key, str(root.absolute()), rule)
-        return
-    transfer = Transfer(key, row["course_id"], target.name, row["src_modified_utc"], source,
-                        target.parent, root, str(root.absolute()), rule, archive, target=target)
-    execute_transfer(store, transfer, now_utc(), result)
+    transfer = Transfer(key, row["course_id"], original, row["src_modified_utc"], source,
+                        directory, root, str(root.absolute()), rule, archive, target=target)
+    return transfer, decision
 
 
 def run_layout(args):
     paths = AppPaths()
+    with lock(paths, "work"):
+        if not paths.db_path.exists():
+            print("尚无本地附件记录")
+            return int(bool(args.course))
+        open_store = Store.preview if args.action == "preview" else Store
+        with closing(open_store(paths.db_path)) as store:
+            return _layout(paths, store, args)
+
+
+def _layout(paths, store, args):
     execute = args.action == "apply"
-    if not paths.db_path.exists():
-        print("尚无本地附件记录")
-        return int(bool(args.course))
-    with lock(paths, "work"), closing(Store(paths.db_path)) as store:
-        config = load_config(paths.config_path)
-        reserved = set()
-        planned = []
-        counts = dict(复制=0, 归档=0, 已就位=0, 未处理=0)
-        for course, rows in local_courses(store, args.course):
-            try:
-                layout = load_course_layout(paths.root / "courses", course.course_id)
-            except (ValueError, OSError, TypeError) as exc:
-                print(f"{course.course_id}：{exc}")
-                counts["未处理"] += len(rows)
-                continue
-            if args.course is None and layout is None:
-                continue
-            root = course_base(course, config.download_dest, layout).absolute()
-            pending = {entry["att_key"]: entry for entry in store.pending_archives(course.id)}
-            for entry in pending.values():
-                reserved.update((Path(entry["source"]), Path(entry["destination"])))
-            for row in rows:
-                try:
-                    entry = pending.get(row["att_key"])
-                    if entry:
-                        print(f"续办归档 {entry['source']} → {entry['destination']}")
-                        if execute:
-                            finish_archive(store, row["att_key"], Path(entry["root"]),
-                                           Path(entry["current_path"]), entry["source"],
-                                           entry["destination"], entry["identity"])
-                        counts["归档"] += 1
-                    source, target, index, rule, archive = placement(row, store, root, layout, reserved)
-                    action = "已就位" if source == target else "复制"
-                    match = f"规则 {index}" if index else "BB 目录"
-                    print(f"{course.course_id} · {action} · {match}：{source} → {target}")
-                    if archive:
-                        print(f"  归档 → {archive[1]}")
-                    planned.append((row, root, source, target, rule, archive, action))
-                except (OSError, ValueError) as exc:
-                    print(f"未处理 {row['local_path']}：{exc}")
-                    counts["未处理"] += 1
+    config = load_config(paths.config_path)
+    reserved = set()
+    planned = []
+    outcome = RunResult()
+    for course, rows in local_courses(store, args.course):
         result = MirrorResult()
-        for row, root, source, target, rule, archive, action in planned:
+        try:
+            layout = load_course_layout(paths.root / "courses", course.course_id)
+        except (ValueError, OSError, TypeError) as exc:
+            outcome.courses[course.id] = result
+            print(redact(f"{course.course_id}：{exc}"))
+            result.failed += len(rows)
+            continue
+        if args.course is None and layout is None:
+            continue
+        outcome.courses[course.id] = result
+        root = course_base(course, config.download_dest, layout).absolute()
+        pending = {entry["att_key"]: entry for entry in store.pending_archives(course.id)}
+        for entry in pending.values():
+            reserved.update((Path(entry["source"]), Path(entry["destination"])))
+        for row in rows:
             try:
-                if execute:
-                    apply_file(store, row, root, source, target, rule, archive, result)
-                if not execute or action == "已就位":
-                    counts[action] += 1
-                counts["归档"] += int(bool(archive) and not execute)
+                entry = pending.get(row["att_key"])
+                if entry:
+                    print(f"续办归档 {entry['source']} → {entry['destination']}")
+                    if execute:
+                        finish_archive(store, row["att_key"], Path(entry["root"]),
+                                       Path(entry["current_path"]), entry["source"],
+                                       entry["destination"], entry["identity"])
+                    result.archived += 1
+                transfer, decision = placement(row, store, root, layout, reserved)
+                action = "已就位" if decision.action == "skip" else "复制"
+                match = f"规则 {decision.index}" if decision.index else "BB 目录"
+                print(f"{course.course_id} · {action} · {match}：{transfer.previous} → {transfer.target}")
+                if transfer.archive:
+                    print(f"  归档 → {transfer.archive[1]}")
+                planned.append((transfer, result))
             except (OSError, ValueError) as exc:
-                print(f"未处理 {source}：{exc}")
-                counts["未处理"] += 1
-        counts["复制"] += result.copied
-        counts["归档"] += result.archived
-        print(("执行：" if execute else "预览：") + "，".join(f"{k} {v}" for k, v in counts.items()))
-        return (3 if any((counts["归档"], counts["复制"], counts["已就位"])) else 1) if counts["未处理"] else 0
+                print(redact(f"未处理 {row['local_path']}：{exc}"))
+                result.failed += 1
+    for transfer, result in planned:
+        try:
+            if transfer.previous == transfer.target:
+                if execute:
+                    store.remember_layout(transfer.key, transfer.layout_root, transfer.rule)
+                result.skipped += 1
+            elif execute:
+                execute_transfer(store, transfer, now_utc(), result)
+            else:
+                result.copied += 1
+                result.archived += int(bool(transfer.archive))
+        except Exception as exc:
+            print(redact(f"未处理 {transfer.previous}：{exc}"))
+            result.failed += 1
+    totals = [sum(getattr(r, name) for r in outcome.courses.values())
+              for name in ("copied", "archived", "skipped", "failed")]
+    print(("执行：" if execute else "预览：") + "复制 {}，归档 {}，已就位 {}，未处理 {}".format(*totals))
+    return outcome.exit_code

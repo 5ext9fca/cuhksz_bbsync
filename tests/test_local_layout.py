@@ -1,5 +1,4 @@
 from contextlib import closing
-from pathlib import Path
 
 from bbsync import cli
 from bbsync.locking import lock
@@ -22,15 +21,15 @@ def test_local_layout_cli(tmp_path, monkeypatch, capsys):
         with closing(Store(db)) as store:
             store.record_download(str(index), "_c", str(old), "m1", 1, "t", layout_root=str(root))
             store.remember_origin(str(index), "CS", old.name, [str(index)])
-    assert cli.main(["config", "preview"]) == 0
+    assert cli.main(["files", "preview"]) == 0
     preview = capsys.readouterr().out
     assert not (root / "labs").exists()
     assert "规则 1" in preview and "Lab1 (2).pdf" in preview
-    assert cli.main(["config", "apply"]) == 0
+    assert cli.main(["files", "apply"]) == 0
     assert capsys.readouterr().out.replace("执行：", "预览：") == preview
     assert (root / "labs/1/Lab1 (2).pdf").read_bytes() == bytes([2])
     assert (root / "archive/2/Lab1.pdf").read_bytes() == bytes([2])
-    assert cli.main(["config", "apply", "CS"]) == 0
+    assert cli.main(["files", "apply", "CS"]) == 0
     assert "已就位 2" in capsys.readouterr().out
     with closing(Store(db)) as store:
         assert not store.need_download("1", "m1", 1)
@@ -38,11 +37,11 @@ def test_local_layout_cli(tmp_path, monkeypatch, capsys):
         assert store.online_report() is None
     config.unlink()
     (tmp_path / "config.toml").write_text(f"[download]\ndest='{tmp_path}/new'")
-    assert cli.main(["config", "apply", "CS"]) == 0
+    assert cli.main(["files", "apply", "CS"]) == 0
     assert (tmp_path / "new/CS/2/Lab1.pdf").is_file()
     assert (root / "labs/1/Lab1 (2).pdf").is_file()
     with lock(AppPaths(tmp_path), "work"):
-        assert cli.main(["config", "apply"]) == 1
+        assert cli.main(["files", "apply"]) == 1
 
 
 def test_missing_and_legacy_are_reported(tmp_path, monkeypatch, capsys):
@@ -54,14 +53,13 @@ def test_missing_and_legacy_are_reported(tmp_path, monkeypatch, capsys):
     with closing(Store(tmp_path / "state.db")) as store:
         for source in (old, tmp_path / "missing"):
             store.record_download(source.name, "CS", str(source), "m", 0, "t")
-    assert cli.main(["config", "apply"]) == 1
+    assert cli.main(["files", "apply"]) == 1
     output = capsys.readouterr().out
     assert "缺少原始附件信息" in output and "本地源文件缺失" in output
     assert old.exists()
 
 
 def test_resume_interrupted_archive(tmp_path, monkeypatch):
-    from bbsync import local_layout
 
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
     root = tmp_path / "files"
@@ -77,10 +75,10 @@ def test_resume_interrupted_archive(tmp_path, monkeypatch):
     def interrupted(*_):
         raise OSError("interrupted")
     with monkeypatch.context() as patch:
-        patch.setattr(local_layout, "finish_archive", interrupted)
-        assert cli.main(["config", "apply"]) == 1
+        patch.setattr("bbsync.files.execute.finish_archive", interrupted)
+        assert cli.main(["files", "apply"]) == 3
     assert old.exists()
-    assert cli.main(["config", "apply"]) == 0
+    assert cli.main(["files", "apply"]) == 0
     assert not old.exists()
     assert (root / "labs/lab.pdf").read_bytes() == (root / "archive/lab.pdf").read_bytes()
 
@@ -106,3 +104,22 @@ def test_persisted_online_failure_and_interrupted_run(tmp_path, monkeypatch):
         assert state.online_report(store)["state"] == "interrupted"
     with closing(Store(paths.db_path)) as store:
         assert store.online_report()["state"] == "interrupted"
+
+
+def test_preview_preserves_profile_and_queue(tmp_path, monkeypatch):
+    import sqlite3
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
+    db = tmp_path / "state.db"
+    local = tmp_path / "original.pdf"
+    local.write_bytes(b"original")
+    with closing(Store(db)) as store:
+        store.record_download("k", "CS", str(local), "m", 8, "now")
+        store.remember_origin("k", "CS", local.name, [])
+        store.enqueue_download("CS", "waiting.pdf")
+    def snapshot():
+        with closing(sqlite3.connect(db)) as connection:
+            return list(connection.iterdump())
+    before = snapshot()
+    assert cli.main(["files", "preview", "CS"]) == 0
+    assert snapshot() == before
+    assert local.read_bytes() == b"original"
