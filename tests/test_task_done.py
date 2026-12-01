@@ -96,3 +96,41 @@ def test_task_queries_read_once_with_stable_numbering(count):
             assert [row["name"] for row in rows] == expected
         assert rows[0]["waited_days"] is None
         assert [r["name"] for r in store.grading_backlog("2027-01-01T00:00:00.000Z")] == ["hidden"]
+
+
+def test_overdue_archive_is_atomic_and_retryable():
+    import sqlite3
+    from contextlib import closing
+
+    now = "2026-07-17T15:59:00.000Z"  # Exactly one week after DUE
+    with closing(Store()) as store:
+        for name in ("old", "hidden", "equal", "later", "manual", "graded", "waiting", "scored"):
+            _seed(store, name, name)
+        db = store._conn
+        db.execute("UPDATE seen_entity SET due_utc=?, grade_status=NULL WHERE bb_id!='equal'", (NOW,))
+        db.execute("UPDATE seen_entity SET due_utc=? WHERE bb_id='later'", (now,))
+        store.set_hidden("col:_c1:hidden", True, NOW)
+        db.execute("""UPDATE seen_entity SET payload_json='{"score_possible":0}' WHERE bb_id='hidden'""")
+        store.mark_manual_done("col:_c1:manual", True, NOW)
+        db.execute("UPDATE seen_entity SET grade_status='Graded' WHERE bb_id='graded'")
+        db.execute("UPDATE seen_entity SET grade_status='NeedsGrading' WHERE bb_id='waiting'")
+        db.execute("UPDATE seen_entity SET grade_score=0 WHERE bb_id='scored'")
+        db.execute("""
+            CREATE TRIGGER reject_second BEFORE UPDATE OF archived ON seen_entity
+            WHEN EXISTS (SELECT 1 FROM seen_entity WHERE archived=1)
+            BEGIN SELECT RAISE(ABORT, 'archive failure'); END
+        """)
+        with pytest.raises(sqlite3.IntegrityError, match="archive failure"):
+            store.archive_overdue(now, 1)
+        assert db.execute("SELECT SUM(archived) FROM seen_entity").fetchone()[0] == 0
+        db.execute("DROP TRIGGER reject_second")
+        assert store.archive_overdue(now, 0) == 0
+        statements = []
+        db.set_trace_callback(statements.append)
+        assert store.archive_overdue(now, 1) == 2
+        db.set_trace_callback(None)
+        assert len(statements) == 1 and statements[0].strip().startswith("UPDATE")
+        assert store.archive_overdue(now, 1) == 0
+        known = store.known_entities(CID, "column")
+        assert len(known) == 8
+        assert {r["bb_id"] for r in known.values() if r["archived"]} == {"old", "hidden"}

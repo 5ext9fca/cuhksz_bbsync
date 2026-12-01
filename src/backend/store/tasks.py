@@ -49,26 +49,17 @@ class TaskStore:
         if weeks <= 0:
             return 0
         cutoff = _add_seconds(now, -weeks * 7 * 86400)
-        rows = self._conn.execute(
-            "SELECT entity_key, grade_status, grade_score FROM seen_entity "
-            "WHERE kind='column' AND archived=0 AND due_utc IS NOT NULL AND due_utc < ?",
-            (cutoff,),
-        ).fetchall()
-        n = 0
-        for r in rows:
-            auto_done = (r["grade_status"] in ("NeedsGrading", "Graded")) or (
-                r["grade_score"] is not None
-            )
-            ov = self._conn.execute(
-                "SELECT manual_done FROM task_override WHERE entity_key=?", (r["entity_key"],)
-            ).fetchone()
-            if auto_done or (ov and ov["manual_done"]):
-                continue  # 已完成的不必归档(不算杂乱)
-            self._conn.execute(
-                "UPDATE seen_entity SET archived=1 WHERE entity_key=?", (r["entity_key"],)
-            )
-            n += 1
-        return n
+        cursor = self._conn.execute("""
+            UPDATE seen_entity SET archived=1
+            WHERE kind='column' AND archived=0 AND due_utc < ?
+              AND grade_score IS NULL
+              AND (grade_status IS NULL OR grade_status NOT IN ('NeedsGrading', 'Graded'))
+              AND NOT EXISTS (
+                  SELECT 1 FROM task_override o
+                  WHERE o.entity_key=seen_entity.entity_key AND o.manual_done != 0
+              )
+        """, (cutoff,))
+        return cursor.rowcount
 
     def mark_manual_done(self, entity_key: str, done: bool, now: str) -> None:
         self._conn.execute(
