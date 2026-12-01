@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
+from .files.plan import AttachmentSource, RegisteredFile, plan
 from .archive import finish_archive, prepare_archive, rule_relocated
 from .config import AppPaths, load_config, load_course_layout
 from .locking import lock
@@ -51,13 +52,14 @@ def placement(row, store, root, layout, reserved):
     else:
         original = row["filename"]
         folder = blackboard_folder(root, json.loads(row["ancestors"]))
-    index, rule, directory = target_directory(root, folder, original, layout)
+    decision = plan(AttachmentSource(key, original, folder), RegisteredFile(source, row), root, layout)
+    index, rule, directory = decision.index, decision.rule, decision.directory
     if directory.resolve() != directory.absolute():
         raise ValueError(f"目标目录包含链接或越界 {directory}")
     if any(p.exists() and not p.is_dir() for p in (directory, *directory.parents)):
         raise ValueError(f"目标目录被文件占用 {directory}")
     target = available_target(directory, original, store, key, source, source, reserved)
-    relocate = rule_relocated(row, root, source, directory, folder, rule, False)
+    relocate = decision.relocate
     reserved.add(target)
     archive = prepare_archive(root, source.relative_to(root), key, store, reserved) if relocate else None
     if relocate and not archive:

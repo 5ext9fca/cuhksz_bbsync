@@ -14,7 +14,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 include-package-data = false
-packages = ["bbsync", "bbsync.dashboard", "bbsync.store", "bbsync.frontend"]
+packages = ["bbsync", "bbsync.dashboard", "bbsync.files", "bbsync.store", "bbsync.frontend"]
 package-dir = {bbsync = "src/backend", "bbsync.frontend" = "src/frontend"}
 
 [tool.setuptools.package-data]

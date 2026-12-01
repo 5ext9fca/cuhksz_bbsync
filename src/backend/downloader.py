@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .files.plan import AttachmentSource, RegisteredFile, plan
 from .archive import finish_archive, prepare_archive, rule_relocated
 from .placement import _safe, available_target, blackboard_folder, course_base, target_directory
 
@@ -71,7 +72,9 @@ def _mirror(client, store, course, dest, now, layout, explicit_dest, contents):
             att_key = f"att:{course.id}:{content.id}:{att.id}"
             existing = store.get_download(att_key)
             previous = Path(existing["local_path"]) if existing else None
-            _, rule, directory = target_directory(base, folder, att.file_name, layout)
+            placement = plan(AttachmentSource(att_key, att.file_name, folder),
+                             RegisteredFile(previous, existing), base, layout, explicit_dest)
+            rule, directory = placement.rule, placement.directory
             fresh = not store.need_download(att_key, content.modified, None)
             if (fresh and previous and previous.parent == directory
                     and previous.is_file() and not previous.is_symlink()):
@@ -82,7 +85,7 @@ def _mirror(client, store, course, dest, now, layout, explicit_dest, contents):
                 continue
             if att_key in blocked and previous.parent != directory:
                 continue
-            relocate = rule_relocated(existing, root, previous, directory, folder, rule, explicit_dest)
+            relocate = placement.relocate
             item = store.enqueue_download(course.course_id or course.id, att.file_name)
             pending.append((item, att, att_key, directory, previous, fresh, rule, relocate))
         for item, att, att_key, directory, previous, fresh, rule, relocate in pending:
