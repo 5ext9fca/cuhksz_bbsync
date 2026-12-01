@@ -2,7 +2,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from bbsync import cli, session
+from bbsync import cli_account as cli
+from bbsync import session
 from bbsync.config import AppPaths
 from bbsync.errors import CredentialError, TransportError
 from bbsync.secrets import Credentials
@@ -15,7 +16,7 @@ COOKIE = [{"name": "JSESSIONID", "value": "test-session", "domain": "bb.cuhk.edu
 def test_missing_credentials_do_not_open_store(tmp_path, monkeypatch):
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path / "data"))
     store_type = Mock()
-    monkeypatch.setattr(cli, "Store", store_type)
+    monkeypatch.setattr("bbsync.cli_local.Store", store_type)
     monkeypatch.setattr(cli, "load_credentials", Mock(side_effect=CredentialError("未找到凭据")))
     with pytest.raises(CredentialError):
         with cli._authed():
@@ -26,7 +27,7 @@ def test_missing_credentials_do_not_open_store(tmp_path, monkeypatch):
 def test_auth_failure_closes_open_store(tmp_path, monkeypatch):
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path / "data"))
     store = Mock()
-    monkeypatch.setattr(cli, "Store", Mock(return_value=store))
+    monkeypatch.setattr("bbsync.cli_local.Store", Mock(return_value=store))
     monkeypatch.setattr(cli, "load_credentials", Mock())
     monkeypatch.setattr(cli.sync, "CurlCffiTransport", Mock())
     monkeypatch.setattr(cli.sync, "ensure_session", Mock(side_effect=RuntimeError("offline")))
@@ -134,13 +135,15 @@ def test_command_closes_store(tmp_path, monkeypatch, command, failure):
     client = Mock()
     client.list_courses.return_value = [SimpleNamespace(course_id="CS", is_active=True)]
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
-    monkeypatch.setattr(cli, "Store", lambda _: store)
+    monkeypatch.setattr("bbsync.cli_local.Store", lambda _: store)
     monkeypatch.setattr(cli, "load_credentials", Mock())
     monkeypatch.setattr(cli.sync, "authenticated_client", lambda *_: client)
     monkeypatch.setattr(cli.sync, "Store", lambda _: store)
     monkeypatch.setattr(cli.sync, "load_credentials", Mock())
     monkeypatch.setattr(cli.sync, "mirror", Mock(side_effect=RuntimeError("download")))
-    assert cli.main(command) == int(failure is not None)
+    from bbsync.cli import main
+
+    assert main(command) == int(failure is not None)
     store.close.assert_called_once_with()
 
 

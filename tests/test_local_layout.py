@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from bbsync import cli
+from bbsync import cli, sync
 from bbsync.config import AppPaths
 from bbsync.downloader import mirror
 from bbsync.locking import lock
@@ -12,7 +12,9 @@ from bbsync.store import Store
 
 def test_local_layout_cli(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
-    monkeypatch.setattr(cli, "_authed", lambda: (_ for _ in ()).throw(AssertionError("offline")))
+    monkeypatch.setattr(
+        "bbsync.cli_account._authed", lambda: (_ for _ in ()).throw(AssertionError("offline"))
+    )
     root = tmp_path / "material"
     (tmp_path / "courses").mkdir()
     config = tmp_path / "courses/CS.toml"
@@ -123,7 +125,7 @@ def test_persisted_online_failure_and_interrupted_run(tmp_path, monkeypatch):
     def unavailable():
         raise RuntimeError("登录失败")
 
-    monkeypatch.setattr(cli.sync, "load_credentials", unavailable)
+    monkeypatch.setattr(sync, "load_credentials", unavailable)
     assert cli.main(["sync"]) == 1
     state = DashboardState(lambda: Store(paths.db_path), lambda: "2026-12-01", paths=paths)
     with closing(Store(paths.db_path)) as store:

@@ -2,7 +2,7 @@ from pathlib import Path
 
 from bbsync import cli
 from bbsync.bbclient import BB
-from bbsync.cli import run_whoami
+from bbsync.cli_account import run_whoami
 from bbsync.secrets import Credentials
 from bbsync.transport import FakeTransport, Response
 

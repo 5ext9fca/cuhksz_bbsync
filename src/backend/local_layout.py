@@ -177,6 +177,6 @@ def _layout(paths, store, args):
         ("执行：" if execute else "预览：")
         + "复制 {}，归档 {}，已就位 {}，未处理 {}".format(*totals)
     )
-    from .cli import exit_code
+    from .cli_online import exit_code
 
     return exit_code(outcome)

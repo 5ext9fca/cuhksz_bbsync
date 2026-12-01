@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from bbsync import cli
+from bbsync import cli_account as cli
 from bbsync.config import AppPaths
 from bbsync.dashboard import discover_or_start
 
@@ -30,7 +30,7 @@ def test_interactive_setup(monkeypatch, answer, verified, sync_code, opens):
     monkeypatch.setattr(cli, "cmd_whoami", Mock(side_effect=None if verified else ValueError()))
     sync = Mock(return_value=sync_code)
     dashboard = Mock(return_value=0)
-    monkeypatch.setattr(cli, "main", sync)
+    monkeypatch.setattr("bbsync.cli.main", sync)
     monkeypatch.setattr(cli, "cmd_dashboard", dashboard)
     if verified:
         assert cli.cmd_setup(SimpleNamespace(stdin=False)) == sync_code

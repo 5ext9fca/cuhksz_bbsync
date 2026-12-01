@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from bbsync.bbclient import API, BB, BbClient
-from bbsync.cli import format_pending
+from bbsync.cli_local import format_pending
 from bbsync.scanner import scan
 from bbsync.store import Store
 from bbsync.transport import FakeTransport, Response

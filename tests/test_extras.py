@@ -115,7 +115,7 @@ def test_grading_backlog_and_summary():
 
 
 def test_submitted_ungraded_and_format():
-    from bbsync.cli import format_pending
+    from bbsync.cli_local import format_pending
     from bbsync.diff import diff_columns
 
     s = Store(":memory:")

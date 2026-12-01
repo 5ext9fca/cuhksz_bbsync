@@ -2,7 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from bbsync.cli import format_courses
+from bbsync import sync
+from bbsync.cli_online import cmd_download, format_courses
 from bbsync.course_layout import load_course_layout
 from bbsync.downloader import mirror
 from bbsync.models import Attachment, Content, Course
@@ -134,7 +135,6 @@ def test_invalid_course_rule_directory(tmp_path, folder):
 def test_download_entry_uses_course_config(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
-    from bbsync import cli
     from bbsync.config import AppPaths
 
     course = _course("MAT3007:Opt")
@@ -148,9 +148,9 @@ def test_download_entry_uses_course_config(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     (directory / "MAT3007.toml").write_text('root = "~/Course/MAT3007"')
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
-    monkeypatch.setattr(cli.sync, "load_credentials", lambda: None)
-    monkeypatch.setattr(cli.sync, "authenticated_client", lambda *_: client)
-    cli.cmd_download(SimpleNamespace(ref="MAT3007", dest=None))
+    monkeypatch.setattr(sync, "load_credentials", lambda: None)
+    monkeypatch.setattr(sync, "authenticated_client", lambda *_: client)
+    cmd_download(SimpleNamespace(ref="MAT3007", dest=None))
     summary = capsys.readouterr().out
     root = tmp_path / "Course/MAT3007"
     assert str(root) in summary

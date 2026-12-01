@@ -6,8 +6,9 @@ import urllib.request
 
 import pytest
 
-from bbsync import cli, daemon, service
+from bbsync import cli, daemon, service, sync
 from bbsync.config import AppPaths
+from bbsync.outcome import render_run
 
 
 def test_lock_released_after_process_exit(tmp_path):
@@ -127,31 +128,31 @@ def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
         for i, code in enumerate(("BAD", "GOOD", "OTHER"))
     ]
     client = SimpleNamespace(get_me=lambda: SimpleNamespace(id="u"), list_courses=lambda _: courses)
-    monkeypatch.setattr(cli.sync, "load_credentials", lambda: None)
-    monkeypatch.setattr(cli.sync, "authenticated_client", lambda *_: client)
-    monkeypatch.setattr(cli.sync, "_scan_report", lambda *a, **kw: cli.sync.ScanResult())
+    monkeypatch.setattr(sync, "load_credentials", lambda: None)
+    monkeypatch.setattr(sync, "authenticated_client", lambda *_: client)
+    monkeypatch.setattr(sync, "_scan_report", lambda *a, **kw: sync.ScanResult())
     seen = []
 
     def mirror(client, store, course, dest, **kwargs):
         seen.append(course.course_id)
         return SimpleNamespace(downloaded=1, skipped=0, copied=0, archived=0, failed=0, errors=[])
 
-    monkeypatch.setattr(cli.sync, "mirror", mirror)
-    assert cli.sync.run_online(paths, "sync").state == "ok"
+    monkeypatch.setattr(sync, "mirror", mirror)
+    assert sync.run_online(paths, "sync").state == "ok"
     folder = tmp_path / "courses"
     folder.mkdir(exist_ok=True)
     (folder / "BAD.toml").write_text("root = false")
     (folder / "GOOD.toml").write_text("")
-    result = cli.sync.run_online(paths, "sync")
-    assert result.state == "partial" and "BAD.toml" in cli.render_run(result)
+    result = sync.run_online(paths, "sync")
+    assert result.state == "partial" and "BAD.toml" in render_run(result)
     assert seen == ["GOOD"]
 
     def scan_failure(*args, **kwargs):
         raise RuntimeError("scan failed")
 
-    monkeypatch.setattr(cli.sync, "_scan_report", scan_failure)
-    result = cli.sync.run_online(paths, "daemon")
-    assert result.state == "partial" and "scan failed" in cli.render_run(result)
+    monkeypatch.setattr(sync, "_scan_report", scan_failure)
+    result = sync.run_online(paths, "daemon")
+    assert result.state == "partial" and "scan failed" in render_run(result)
     from contextlib import closing
 
     from bbsync.store import Store
@@ -160,5 +161,5 @@ def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
         report = store.reports.online_report()
         assert (report["kind"], report["state"]) == ("daemon", "partial")
         (folder / "GOOD.toml").write_text("root = false")
-        assert cli.sync.run_online(paths, "sync").state == "failed"
+        assert sync.run_online(paths, "sync").state == "failed"
         assert store.reports.online_report()["state"] == "failed"

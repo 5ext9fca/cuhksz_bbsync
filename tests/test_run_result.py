@@ -1,4 +1,4 @@
-from bbsync.cli import exit_code
+from bbsync.cli_online import exit_code
 from bbsync.downloader import MirrorResult
 from bbsync.models import CourseRef
 from bbsync.outcome import RunResult

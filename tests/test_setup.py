@@ -1,4 +1,4 @@
-from bbsync.cli import resolve_setup_credentials
+from bbsync.cli_account import resolve_setup_credentials
 
 
 def test_env_vars_take_priority():

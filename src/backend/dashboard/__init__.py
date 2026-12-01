@@ -65,7 +65,7 @@ def discover_or_start(paths, port=None):
                     server.server_close()
                     raise
 
-                def unpublish():
+                def unpublish(record=record, server=server):
                     try:
                         with lock(paths, "dashboard"):
                             if (

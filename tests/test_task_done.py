@@ -1,6 +1,6 @@
 import pytest
 
-from bbsync.cli import format_tasks, run_mark_done
+from bbsync.cli_local import format_tasks, run_mark_done
 from bbsync.diff import diff_columns
 from bbsync.models import Column, ColumnStatus
 from bbsync.store import Store

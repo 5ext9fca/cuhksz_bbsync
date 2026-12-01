@@ -7,7 +7,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from bbsync import cli, session
+from bbsync import cli_account as cli
+from bbsync import session
 from bbsync.config import AppPaths
 from bbsync.diff import diff_columns
 from bbsync.errors import AuthCircuitOpenError, CredentialError

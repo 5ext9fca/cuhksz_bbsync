@@ -1,4 +1,5 @@
-from bbsync.cli import format_tasks, run_scan
+from bbsync.cli_local import format_tasks
+from bbsync.cli_online import run_scan
 from bbsync.models import Announcement, Column, ColumnStatus, Course, Me
 from bbsync.store import Store
 
