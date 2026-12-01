@@ -34,7 +34,9 @@ def lock(paths, name):
         yield
 
 
-def run_daemon(paths, sync):
+def run_daemon(paths, sync=None):
+    from .sync import run_online
+
     with lock(paths, "daemon"), ExitStack() as stack:
         log = setup_logging(paths.log_path)
         dashboard_started = False
@@ -63,7 +65,7 @@ def run_daemon(paths, sync):
                         log.info(url)
                         print(url, flush=True)
                 with lock(paths, "work"):
-                    summary, failed = sync()
+                    summary, failed = run_online(paths, "daemon") if sync is None else sync()
                 (log.error if failed else log.info)(summary)
             except Busy as exc:
                 log.info(str(exc))

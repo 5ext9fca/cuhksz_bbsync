@@ -115,27 +115,42 @@ def test_service_lifecycle(tmp_path, monkeypatch, platform):
 
 def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from bbsync.store import Store
     from bbsync.models import Course
 
     paths = AppPaths(tmp_path)
     courses = [Course(str(i), code, code, None, "Student", "Yes", "Classic")
                for i, code in enumerate(("BAD", "GOOD", "OTHER"))]
     client = SimpleNamespace(get_me=lambda: SimpleNamespace(id="u"), list_courses=lambda _: courses)
-    monkeypatch.setattr(cli, "_authed", lambda: (client, Store(":memory:"), paths))
-    monkeypatch.setattr(cli, "_scan_report", lambda *a, **kw: ("scan ok", False))
+    monkeypatch.setattr(cli.sync, "load_credentials", lambda: None)
+    monkeypatch.setattr(cli.sync, "authenticated_client", lambda *_: client)
+    monkeypatch.setattr(cli.sync, "_scan_report", lambda *a, **kw: ("scan ok", False))
     seen = []
 
     def mirror(client, store, course, dest, **kwargs):
         seen.append(course.course_id)
         return SimpleNamespace(downloaded=1, skipped=0, copied=0, archived=0, failed=0, errors=[])
 
-    monkeypatch.setattr(cli, "mirror", mirror)
-    assert cli.sync_once() == ("scan ok", False)
+    monkeypatch.setattr(cli.sync, "mirror", mirror)
+    assert cli.sync.run_online(paths, "sync") == ("scan ok", False)
     folder = tmp_path / "courses"
-    folder.mkdir()
+    folder.mkdir(exist_ok=True)
     (folder / "BAD.toml").write_text("root = false")
     (folder / "GOOD.toml").write_text("")
-    summary, failed = cli.sync_once()
+    summary, failed = cli.sync.run_online(paths, "sync")
     assert failed and "BAD.toml" in summary
     assert seen == ["GOOD"]
+    def scan_failure(*args, **kwargs):
+        raise RuntimeError("scan failed")
+
+    monkeypatch.setattr(cli.sync, "_scan_report", scan_failure)
+    summary, partial = cli.sync.run_online(paths, "daemon")
+    assert partial and "scan failed" in summary
+    from contextlib import closing
+    from bbsync.store import Store
+    with closing(Store(paths.db_path)) as store:
+        report = store.online_report()
+        assert (report["kind"], report["state"]) == ("daemon", "partial")
+        (folder / "GOOD.toml").write_text("root = false")
+        with pytest.raises(RuntimeError, match="scan failed"):
+            cli.sync.run_online(paths, "sync")
+        assert store.online_report()["state"] == "failed"

@@ -93,7 +93,7 @@ def test_persisted_online_failure_and_interrupted_run(tmp_path, monkeypatch):
     def unavailable():
         raise RuntimeError("登录失败")
 
-    monkeypatch.setattr(cli, "_authed", unavailable)
+    monkeypatch.setattr(cli.sync, "load_credentials", unavailable)
     assert cli.main(["sync"]) == 1
     state = DashboardState(lambda: Store(paths.db_path), lambda: "2026-12-01", paths=paths)
     with closing(Store(paths.db_path)) as store:

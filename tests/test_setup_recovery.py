@@ -29,7 +29,7 @@ def setup_home(tmp_path, monkeypatch):
     save = Mock()
     monkeypatch.setattr(cli, "store_credentials", save)
     monkeypatch.setattr(cli, "adfs_login", Mock(side_effect=AssertionError("No live login")))
-    monkeypatch.setattr(cli, "CurlCffiTransport", Mock(side_effect=AssertionError("No network")))
+    monkeypatch.setattr(cli.sync, "CurlCffiTransport", Mock(side_effect=AssertionError("No network")))
     return AppPaths(), save
 
 

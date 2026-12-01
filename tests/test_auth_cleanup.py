@@ -29,8 +29,8 @@ def test_auth_failure_closes_open_store(tmp_path, monkeypatch):
     store = Mock()
     monkeypatch.setattr(cli, "Store", Mock(return_value=store))
     monkeypatch.setattr(cli, "load_credentials", Mock())
-    monkeypatch.setattr(cli, "CurlCffiTransport", Mock())
-    monkeypatch.setattr(cli, "ensure_session", Mock(side_effect=RuntimeError("offline")))
+    monkeypatch.setattr(cli.sync, "CurlCffiTransport", Mock())
+    monkeypatch.setattr(cli.sync, "ensure_session", Mock(side_effect=RuntimeError("offline")))
     with pytest.raises(RuntimeError, match="offline"):
         cli._authed()
     store.close.assert_called_once_with()
@@ -45,7 +45,7 @@ def cached_auth(tmp_path, monkeypatch):
     transport.import_cookies(COOKIE)
     session.save_session(transport, paths.session_path)
     monkeypatch.setattr(cli, "load_credentials", lambda: Credentials("test-user", "test-password"))
-    monkeypatch.setattr(cli, "CurlCffiTransport", lambda: transport)
+    monkeypatch.setattr(cli.sync, "CurlCffiTransport", lambda: transport)
     login = Mock()
     monkeypatch.setattr(session, "adfs_login", login)
     return transport, paths, login

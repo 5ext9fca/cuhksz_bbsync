@@ -199,3 +199,43 @@ def test_report_distinguishes_empty_success_and_stale_failure(store):
     assert dimensions["columns"]["error"]
     assert dimensions["announcements"]["updated"] == FINISHED
     assert "error" not in dimensions["announcements"]
+
+
+@pytest.mark.parametrize(("kind", "expected"), [("scan", 0), ("sync", 1)])
+def test_partial_dimension_cli_exit_code(tmp_path, monkeypatch, kind, expected):
+    from types import SimpleNamespace
+    from bbsync import cli, sync
+
+    client = FixtureClient(failure="columns")
+    client.get_me = lambda: SimpleNamespace(id=UID)
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
+    monkeypatch.setattr(sync, "load_credentials", lambda: None)
+    monkeypatch.setattr(sync, "authenticated_client", lambda *_: client)
+    assert cli.main([kind]) == expected
+    with sqlite3.connect(tmp_path / "state.db") as db:
+        import json
+        report = json.loads(db.execute("SELECT value FROM meta WHERE key='online_report'").fetchone()[0])
+        assert (report["kind"], report["state"]) == (kind, "partial")
+
+
+def test_configured_course_excluded_from_scan_is_mirrored(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from bbsync import sync
+    from bbsync.config import AppPaths
+
+    paths = AppPaths(tmp_path)
+    paths.ensure_dirs()
+    paths.config_path.write_text('[scan]\nexclude=["DEMO"]')
+    courses = paths.root / "courses"
+    courses.mkdir(exist_ok=True)
+    (courses / "DEMO101.toml").write_text("")
+    client = FixtureClient()
+    client.get_me = lambda: SimpleNamespace(id=UID)
+    monkeypatch.setattr(sync, "load_credentials", lambda: None)
+    monkeypatch.setattr(sync, "authenticated_client", lambda *_: client)
+    _, partial = sync.run_online(paths, "sync")
+    assert not partial
+    from contextlib import closing
+    with closing(Store(paths.db_path)) as store:
+        assert store.browse_roster()["items"] == []
+        assert [row["course_code"] for row in store.online_report()["downloads"]] == ["DEMO101"]
