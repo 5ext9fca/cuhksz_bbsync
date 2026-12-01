@@ -31,6 +31,7 @@ class _Bundle:
     statuses: dict | None = None
     anns: list | None = None
     contents: list | None = None
+    tree: list | None = None
     col_err: str | None = None
     ann_err: str | None = None
     con_err: str | None = None
@@ -50,7 +51,8 @@ def _fetch_course(client, course: Course, uid: str, include_contents: bool) -> _
         b.ann_err = f"{course.course_id}/announcements: {type(e).__name__}"
     if include_contents:
         try:
-            b.contents = [c for _, c in client.walk_contents(course.id)]
+            b.tree = list(client.walk_contents(course.id))
+            b.contents = [c for _, c in b.tree]
         except Exception as e:  # noqa: BLE001
             b.con_err = f"{course.course_id}/contents: {type(e).__name__}"
     return b
@@ -62,6 +64,8 @@ def scan(
     uid: str,
     *,
     now: str,
+    courses=None,
+    trees=None,
     current_terms: set[str] | None = None,
     course_filter: Callable[[Course], bool] | None = None,
     include_contents: bool = True,
@@ -74,7 +78,7 @@ def scan(
     res = ScanResult()
 
     try:
-        courses = [c for c in client.list_courses(uid) if c.is_active]
+        courses = [c for c in (client.list_courses(uid) if courses is None else courses) if c.is_active]
         if current_terms is not None:
             courses = [c for c in courses if c.term_id in current_terms]
         if course_filter is not None:
@@ -95,6 +99,8 @@ def scan(
         # ---- 阶段二：串行 diff + 写库(保证不变量) ----
         store.save_roster(courses)
         for b in bundles:
+            if trees is not None and b.tree is not None:
+                trees[b.course.id] = b.tree
             for dim, error in (("columns", b.col_err), ("announcements", b.ann_err), ("contents", b.con_err)):
                 if error:
                     store.record_issue(scan_id, b.course.id, dim, error)

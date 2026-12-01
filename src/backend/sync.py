@@ -39,13 +39,29 @@ def authenticated_client(paths, store, creds):
     return BbClient(transport, relogin=relogin)
 
 
-def _scan_report(client, store, notifier, *, now: str, course_filter=None, archive_weeks: int = 0):
+class Discovery:
+    def __init__(self, client):
+        self.client = client
+        self.uid = None
+        self.courses = None
+        self.trees = {}
+
+    def roster(self):
+        if self.uid is None:
+            self.uid = self.client.get_me().id
+        if self.courses is None:
+            self.courses = list(self.client.list_courses(self.uid))
+        return self.courses
+
+
+def _scan_report(client, store, notifier, *, now: str, course_filter=None, archive_weeks: int = 0, discovery=None):
     """登录后的扫描装配（client 已就绪，便于测试注入）。
     真实 client(含 clone) 并行抓取提速；测试用的 FakeClient 无 clone → 串行。"""
-    me = client.get_me()
+    discovery = discovery or Discovery(client)
+    courses = discovery.roster()
     parallel = hasattr(client, "clone")
     result = scan(
-        client, store, me.id, now=now, course_filter=course_filter,
+        client, store, discovery.uid, courses=courses, trees=discovery.trees, now=now, course_filter=course_filter,
         fetch_workers=6 if parallel else 1,
         client_factory=client.clone if parallel else None,
     )
@@ -63,11 +79,11 @@ def _scan_report(client, store, notifier, *, now: str, course_filter=None, archi
     return "\n".join(lines), result
 
 
-def _sync_courses(client, store, paths, cfg, outcome):
+def _sync_courses(client, store, paths, cfg, outcome, discovery):
     directory = paths.root / "courses"
     if not any(directory.glob("*.toml")):
         return
-    for course in client.list_courses(client.get_me().id):
+    for course in discovery.roster():
         if not course.is_active:
             continue
         code = course.course_id or course.id
@@ -75,7 +91,8 @@ def _sync_courses(client, store, paths, cfg, outcome):
             layout = load_course_layout(directory, code)
             if layout is None:
                 continue
-            result = mirror(client, store, course, cfg.download_dest, now=now_utc(), layout=layout)
+            result = mirror(client, store, course, cfg.download_dest, now=now_utc(), layout=layout,
+                            contents=discovery.trees.get(course.id))
         except Exception as exc:
             from .downloader import MirrorResult
             result = MirrorResult(failed=1, errors=[str(exc)])
@@ -94,16 +111,17 @@ def run_online(paths, kind):
         outcome = RunResult()
         try:
             client = authenticated_client(paths, store, load_credentials())
+            discovery = Discovery(client)
             cfg = load_config(paths.config_path)
             try:
                 outcome.scan_message, outcome.scan = _scan_report(
-                    client, store, MacNotifier(), now=now_utc(),
+                    client, store, MacNotifier(), discovery=discovery, now=now_utc(),
                     course_filter=make_course_filter(cfg), archive_weeks=cfg.archive_overdue_weeks,
                 )
             except Exception as exc:
                 outcome.errors.append(redact(f"扫描失败：{exc}"))
             if kind != "scan":
-                _sync_courses(client, store, paths, cfg, outcome)
+                _sync_courses(client, store, paths, cfg, outcome, discovery)
         except Exception as exc:
             outcome.errors.append(redact(str(exc)))
         report.update(state=outcome.state, message=outcome.render(), finished_at=now_utc())

@@ -26,15 +26,15 @@ class MirrorResult:
     errors: list[str] = field(default_factory=list)
 
 
-def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False) -> MirrorResult:
+def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False, contents=None) -> MirrorResult:
     store.interrupt_transfers()
     try:
-        return _mirror(client, store, course, dest, now, layout, explicit_dest)
+        return _mirror(client, store, course, dest, now, layout, explicit_dest, contents)
     finally:
         store.interrupt_transfers()
 
 
-def _mirror(client, store, course, dest, now, layout, explicit_dest):
+def _mirror(client, store, course, dest, now, layout, explicit_dest, contents):
     res = MirrorResult()
     base = course_base(course, dest, layout, explicit_dest)
     if layout:
@@ -54,7 +54,7 @@ def _mirror(client, store, course, dest, now, layout, explicit_dest):
                 blocked.add(entry["att_key"])
                 res.failed += 1
                 res.errors.append(f"归档 {entry['source']}：{exc}")
-    for ancestors, content in client.walk_contents(course.id):
+    for ancestors, content in (client.walk_contents(course.id) if contents is None else contents):
         if content.handler == "resource/x-bb-folder":
             continue  # 文件夹本身无附件，跳过(也省一次请求)
         try:
