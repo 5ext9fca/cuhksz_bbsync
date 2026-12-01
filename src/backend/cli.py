@@ -417,7 +417,7 @@ def main(argv=None) -> int:
         if getattr(args, "home", None):
             import os
             os.environ["BBSYNC_HOME"] = args.home
-        if args.cmd in {"sync", "scan", "download", "repair-filenames"}:
+        if args.cmd in {"download", "repair-filenames"}:
             from .locking import lock
             with lock(AppPaths(), "work"):
                 return args.fn(args)

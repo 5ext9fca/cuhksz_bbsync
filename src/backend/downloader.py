@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .files.execute import Transfer, execute
 from .files.plan import AttachmentSource, RegisteredFile, plan
 from .archive import finish_archive, prepare_archive, rule_relocated
 from .placement import _safe, available_target, blackboard_folder, course_base, target_directory
@@ -28,14 +29,6 @@ class MirrorResult:
 
 
 def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False, contents=None) -> MirrorResult:
-    store.interrupt_transfers()
-    try:
-        return _mirror(client, store, course, dest, now, layout, explicit_dest, contents)
-    finally:
-        store.interrupt_transfers()
-
-
-def _mirror(client, store, course, dest, now, layout, explicit_dest, contents):
     res = MirrorResult()
     base = course_base(course, dest, layout, explicit_dest)
     if layout:
@@ -46,9 +39,9 @@ def _mirror(client, store, course, dest, now, layout, explicit_dest, contents):
     layout_root = "" if explicit_dest else str(root.absolute())
     blocked = set()
     if not explicit_dest:
-        for entry in store.pending_archives(course.id, layout_root):
+        for entry in store.pending_archives(course.id):
             try:
-                finish_archive(store, entry["att_key"], root, Path(entry["current_path"]),
+                finish_archive(store, entry["att_key"], Path(entry["root"]), Path(entry["current_path"]),
                                entry["source"], entry["destination"], entry["identity"])
                 res.archived += 1
             except (OSError, ValueError) as exc:
@@ -104,35 +97,14 @@ def _mirror(client, store, course, dest, now, layout, explicit_dest, contents):
                         store.update_transfer(queue_item, written, total)
                         last_update = tick
 
-                with tempfile.TemporaryDirectory(dir=directory) as staging:
-                    staged = Path(staging) / _safe(att.file_name)
-                    if copied:
-                        shutil.copy2(previous, staged)
-                        size = staged.stat().st_size
-                    else:
-                        size = client.download_attachment(
-                            course.id, content.id, att.id, str(staged), progress=progress
-                        )
-                    target = available_target(directory, att.file_name, store, att_key, previous, staged)
-                    if target == previous or not target.exists():
-                        staged.replace(target)
-                store.record_download(
-                    att_key, course.id, str(target), content.modified, size, now,
-                    layout_root=layout_root, rule_directory=rule, archive=archive,
-                    origin=(course.course_id or course.id, att.file_name, ancestors),
-                )
-                if copied:
-                    res.copied += 1
-                else:
-                    res.downloaded += 1
-                res.files.append(str(target))
-                if archive:
-                    try:
-                        finish_archive(store, att_key, root, target, *archive)
-                    except (ValueError, OSError) as exc:
-                        res.errors.append(f"归档 {previous}：{exc}")
-                        raise
-                    res.archived += 1
+                transfer = Transfer(att_key, course.id, att.file_name, content.modified, previous,
+                                    directory, root, layout_root, rule, archive,
+                                    (course.course_id or course.id, att.file_name, ancestors))
+
+                def download(staged):
+                    client.download_attachment(course.id, content.id, att.id, str(staged), progress=progress)
+
+                size = execute(store, transfer, now, res, None if copied else download)
                 store.update_transfer(item, size, size)
                 store.set_transfer_state(item, "copied" if copied else "done")
             except Exception as e:  # noqa: BLE001

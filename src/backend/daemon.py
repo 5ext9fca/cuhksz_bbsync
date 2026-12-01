@@ -39,11 +39,11 @@ def run_daemon(paths, sync=None):
                         url = f"任务看板：http://127.0.0.1:{port}/"
                         log.info(url)
                         print(url, flush=True)
-                with lock(paths, "work"):
-                    if sync is None:
-                        result = run_online(paths, "daemon")
-                        summary, failed = result.render(), result.exit_code
-                    else:
+                if sync is None:
+                    result = run_online(paths, "daemon")
+                    summary, failed = result.render(), result.exit_code
+                else:
+                    with lock(paths, "work"):
                         summary, failed = sync()
                 (log.error if failed else log.info)(summary)
             except Busy as exc:

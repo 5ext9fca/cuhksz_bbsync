@@ -6,6 +6,7 @@ from .bbclient import API, BB, BbClient
 from .config import load_config, load_course_layout, make_course_filter
 from .downloader import mirror
 from .errors import TransportError
+from .locking import lock
 from .logging_setup import redact
 from .notifier import MacNotifier, deliver_pending
 from .outcome import RunResult, course_summary
@@ -106,10 +107,11 @@ def run_online(paths, kind):
     if kind not in {"scan", "sync", "daemon"}:
         raise ValueError(f"Unknown online run kind: {kind}")
     paths.ensure_dirs()
-    with closing(Store(paths.db_path)) as store:
+    with lock(paths, "work"), closing(Store(paths.db_path)) as store:
         report = store.begin_online(kind, now_utc())
         outcome = RunResult()
         try:
+            store.interrupt_transfers()
             client = authenticated_client(paths, store, load_credentials())
             discovery = Discovery(client)
             cfg = load_config(paths.config_path)
@@ -124,6 +126,8 @@ def run_online(paths, kind):
                 _sync_courses(client, store, paths, cfg, outcome, discovery)
         except Exception as exc:
             outcome.errors.append(redact(str(exc)))
+        finally:
+            store.interrupt_transfers()
         report.update(state=outcome.state, message=outcome.render(), finished_at=now_utc())
         store.save_online(report)
         return outcome

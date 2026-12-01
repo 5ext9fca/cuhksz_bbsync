@@ -85,7 +85,7 @@ directory = "Other"
             def copy_error(*args):
                 raise OSError("disk full")
 
-            failure.setattr("bbsync.downloader.shutil.copy2", copy_error)
+            failure.setattr("bbsync.files.execute.shutil.copy2", copy_error)
             assert "失败 1" in download()
             assert store.search_downloads("slides") == [str(old)]
         assert "本机复制 1" in download()
@@ -244,7 +244,7 @@ def test_archive_recovers_once(archive_course, monkeypatch, interruption):
         raise OSError("archive interrupted")
     with monkeypatch.context() as m:
         if interruption == "before_move":
-            m.setattr("bbsync.downloader.finish_archive", fail)
+            m.setattr("bbsync.files.execute.finish_archive", fail)
         else:
             m.setattr(store, "finish_archive", fail)
         assert "失败 1" in sync("Lectures")
@@ -286,7 +286,7 @@ def test_failed_local_copy_keeps_original_mapping(archive_course, monkeypatch):
     def fail(*args):
         raise OSError("disk full")
     with monkeypatch.context() as m:
-        m.setattr("bbsync.downloader.shutil.copy2", fail)
+        m.setattr("bbsync.files.execute.shutil.copy2", fail)
         assert "失败 1" in sync("Lectures")
     assert store.search_downloads("slides") == [str(root / "Content/slides1.pdf")]
     assert not (root / "archive").exists()

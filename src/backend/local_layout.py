@@ -8,6 +8,8 @@ from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
+from .downloader import MirrorResult
+from .files.execute import Transfer, execute as execute_transfer
 from .files.plan import AttachmentSource, RegisteredFile, plan
 from .archive import finish_archive, prepare_archive, rule_relocated
 from .config import AppPaths, load_config, load_course_layout
@@ -69,25 +71,14 @@ def placement(row, store, root, layout, reserved):
     return source, target, index, rule, archive
 
 
-def apply_file(store, row, root, source, target, rule, archive):
+def apply_file(store, row, root, source, target, rule, archive, result):
     key = row["att_key"]
     if target == source:
         store.remember_layout(key, str(root.absolute()), rule)
         return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists():
-        if target.is_symlink() or store.path_owner(str(target)) or digest(target) != digest(source):
-            raise ValueError(f"目标内容已变化 {target}")
-    else:
-        with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
-            staged = Path(tmp) / "copy"
-            shutil.copy2(source, staged)
-            os.link(staged, target)
-    store.record_download(key, row["course_id"], str(target), row["src_modified_utc"],
-                          target.stat().st_size, now_utc(), layout_root=str(root.absolute()),
-                          rule_directory=rule, archive=archive)
-    if archive:
-        finish_archive(store, key, root, target, *archive)
+    transfer = Transfer(key, row["course_id"], target.name, row["src_modified_utc"], source,
+                        target.parent, root, str(root.absolute()), rule, archive, target=target)
+    execute_transfer(store, transfer, now_utc(), result)
 
 
 def run_layout(args):
@@ -134,14 +125,18 @@ def run_layout(args):
                 except (OSError, ValueError) as exc:
                     print(f"未处理 {row['local_path']}：{exc}")
                     counts["未处理"] += 1
+        result = MirrorResult()
         for row, root, source, target, rule, archive, action in planned:
             try:
                 if execute:
-                    apply_file(store, row, root, source, target, rule, archive)
-                counts[action] += 1
-                counts["归档"] += int(bool(archive))
+                    apply_file(store, row, root, source, target, rule, archive, result)
+                if not execute or action == "已就位":
+                    counts[action] += 1
+                counts["归档"] += int(bool(archive) and not execute)
             except (OSError, ValueError) as exc:
                 print(f"未处理 {source}：{exc}")
                 counts["未处理"] += 1
+        counts["复制"] += result.copied
+        counts["归档"] += result.archived
         print(("执行：" if execute else "预览：") + "，".join(f"{k} {v}" for k, v in counts.items()))
-        return int(bool(counts["未处理"]))
+        return (3 if any((counts["归档"], counts["复制"], counts["已就位"])) else 1) if counts["未处理"] else 0
