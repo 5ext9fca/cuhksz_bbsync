@@ -19,7 +19,7 @@ def test_local_layout_cli(tmp_path, monkeypatch, capsys):
     (tmp_path / "courses").mkdir()
     config = tmp_path / "courses/CS.toml"
     config.write_text(
-        f"root = '{root}'\n[[rules]]\nfilename_regex='Lab(?P<n>[0-9]+)'\ndirectory='labs/{'{n}'}'\n"
+        f"root = '{root}'\n[[rules]]\nfilename_contains=['unused', 'Lab1']\ndirectory='labs/1'\n"
     )
     db = tmp_path / "state-v2.db"
     for index in (1, 2):

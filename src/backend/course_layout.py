@@ -28,11 +28,13 @@ def _expand_directory(directory: Path, match: re.Match[str]) -> Path:
 
 @dataclass
 class ContainsRule:
-    needle: str
+    needle: str | tuple[str, ...]
     directory: Path
 
     def match(self, filename: str):
-        return self.directory if self.needle in filename.casefold() else None
+        needles = (self.needle,) if isinstance(self.needle, str) else self.needle
+        folded = filename.casefold()
+        return self.directory if any(word in folded for word in needles) else None
 
 
 @dataclass
@@ -104,7 +106,10 @@ def load_course_layout(directory: Path, course_id: str) -> CourseLayout | None:
             raise ValueError(f"{location} 必须指定 filename_contains 或 filename_regex 其中一项")
         key = keys[0]
         value = rule[key]
-        if not isinstance(value, str) or not value.strip():
+        if key == "filename_contains" and isinstance(value, list):
+            if not value or any(not isinstance(word, str) or not word.strip() for word in value):
+                raise ValueError(f"{location}.{key} 必须是非空字符串列表")
+        elif not isinstance(value, str) or not value.strip():
             raise ValueError(f"{location}.{key} 不能为空")
         folder = rule.get("directory")
         if not isinstance(folder, str) or not folder.strip():
@@ -119,13 +124,11 @@ def load_course_layout(directory: Path, course_id: str) -> CourseLayout | None:
                 for name in _GROUP_SLOT.findall(folder):
                     if name not in matcher.groupindex:
                         raise ValueError(f"directory 引用了未知捕获组 {name}")
+                compiled_rule = RegexRule(matcher, relative)
             else:
-                matcher = value.casefold()
+                words = value if isinstance(value, list) else [value]
+                compiled_rule = ContainsRule(tuple(word.casefold() for word in words), relative)
         except (ValueError, re.error) as exc:
             raise ValueError(f"{location}: {exc}") from exc
-        rules.append(
-            ContainsRule(matcher, relative)
-            if isinstance(matcher, str)
-            else RegexRule(matcher, relative)
-        )
+        rules.append(compiled_rule)
     return CourseLayout(root, rules)

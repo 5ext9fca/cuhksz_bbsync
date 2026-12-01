@@ -82,7 +82,7 @@ def test_course_layout_reorganizes_existing_download(tmp_path, monkeypatch):
         f'root = "{root.as_posix()}"\n'
         + """
 [[rules]]
-filename_contains = "SLIDES"
+filename_contains = ["unused", "SLIDES"]
 directory = "Lectures"
 [[rules]]
 filename_contains = "slides"
@@ -378,3 +378,26 @@ def test_pending_archive_recovers_under_original_root_after_config_change(
     assert (result.archived, result.copied, result.failed) == (1, 1, 0)
     assert (root / "archive/Content/slides1.pdf").read_bytes() == b"x"
     assert store.attachments.search_downloads("slides") == [str(new_root / "Content/slides1.pdf")]
+
+
+@pytest.mark.parametrize("value", ["[]", "['ok', 1]", "['  ']", "''"])
+def test_invalid_contains_keywords(tmp_path, value):
+    from bbsync.course_layout import load_course_layout
+
+    (tmp_path / "X.toml").write_text(f"[[rules]]\nfilename_contains={value}\ndirectory='.'")
+    with pytest.raises(ValueError, match=r"X.toml: rules\[1\].filename_contains"):
+        load_course_layout(tmp_path, "X")
+
+
+def test_literal_keywords(tmp_path):
+    from bbsync.course_layout import load_course_layout
+
+    (tmp_path / "X.toml").write_text(
+        "[[rules]]\nfilename_contains=['straße', 'a2.pdf', 'Assignment ']\ndirectory='.'"
+    )
+    layout = load_course_layout(tmp_path, "X")
+    assert layout is not None
+    for name in ("STRASSE", "a2.pdf", "Assignment 1"):
+        assert str(layout.match_directory(name)) == "."
+    for name in ("a2Xpdf", "Assignments"):
+        assert layout.match_directory(name) is None

@@ -43,6 +43,8 @@ directory = "Lectures"
 
 运行 `bbsync files pull ECE3200`，文件名包含 `Lecture` 的附件会直接保存到 `~/Course/ECE3200/Lectures/`。可重复添加 `[[rules]]`，按顺序取第一条命中的规则，匹配忽略大小写。未命中的附件保留 Blackboard 文件夹结构。考试资料也遵循同一规则；如需集中归档，请在该课程的 TOML 中配置目标目录。
 
+例如 CSC3001 可写成 `filename_contains = ["assignment", "a2.pdf"]`，任一字面子串命中即归入该规则的目录。合并时保留规则优先级：ECE2810 中 Oscilloscope 在 Lab 编号规则之前，fx888d 在其后，两组 Instructions 应分别保留。
+
 按编号归档时可用 Python 正则表达式。每条规则在 `filename_contains` 和 `filename_regex` 中任选一项。正则搜索文件名，`^` 表示开头。用 TOML 单引号保留反斜杠，目录里的 `{num}` 引用同一条正则的命名捕获组。
 
 ```toml
