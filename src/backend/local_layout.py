@@ -6,7 +6,8 @@ from contextlib import closing
 from pathlib import Path
 
 from .archive import resume_archive
-from .config import AppPaths, load_config, load_course_layout
+from .config import AppPaths, load_config
+from .course_layout import load_course_layout
 from .files.execute import execute as execute_transfer
 from .files.execute import prepare_transfer
 from .files.plan import AttachmentSource, RegisteredFile, plan

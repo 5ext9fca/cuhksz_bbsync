@@ -107,28 +107,34 @@ def mirror(
                 res.failed += 1
                 res.errors.append(f"{att.file_name}: {exc}")
         for item, att, transfer, copied in pending:
-            try:
-                store.attachments.start_transfer(item, copied)
-                last_update = float("-inf")
-
-                def progress(written, total, queue_item=item):
-                    nonlocal last_update
-                    tick = time.monotonic()
-                    if tick - last_update >= 1:
-                        store.attachments.update_transfer(queue_item, written, total)
-                        last_update = tick
-
-                def download(staged):
-                    client.download_attachment(
-                        course.id, content.id, att.id, str(staged), progress=progress
-                    )
-
-                completed = execute(store, transfer, now, download)
-                res.record(completed)
-                store.attachments.complete_transfer(item, completed.size, copied)
-            except Exception as e:  # noqa: BLE001
-                store.attachments.fail_transfer(item, type(e).__name__)
-                res.failed += 1
-                res.errors.append(f"{att.file_name}: {type(e).__name__}")
-            store.attachments.trim_transfers()
+            _transfer_one(
+                client, store, course.id, content.id, att, item, transfer, copied, now, res
+            )
     return res
+
+
+def _transfer_one(client, store, course_id, content_id, att, item, transfer, copied, now, res):
+    try:
+        store.attachments.start_transfer(item, copied)
+        last_update = float("-inf")
+
+        def progress(written, total):
+            nonlocal last_update
+            tick = time.monotonic()
+            if tick - last_update >= 1:
+                store.attachments.update_transfer(item, written, total)
+                last_update = tick
+
+        def download(staged):
+            client.download_attachment(
+                course_id, content_id, att.id, str(staged), progress=progress
+            )
+
+        completed = execute(store, transfer, now, download)
+        res.record(completed)
+        store.attachments.complete_transfer(item, completed.size, copied)
+    except Exception as e:  # noqa: BLE001
+        store.attachments.fail_transfer(item, type(e).__name__)
+        res.failed += 1
+        res.errors.append(f"{att.file_name}: {type(e).__name__}")
+    store.attachments.trim_transfers()

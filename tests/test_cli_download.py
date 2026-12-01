@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from bbsync.cli import format_courses
-from bbsync.config import load_course_layout
+from bbsync.course_layout import load_course_layout
 from bbsync.downloader import mirror
 from bbsync.models import Attachment, Content, Course
 from bbsync.store import Store
@@ -121,7 +121,7 @@ directory = "Other"
 
 @pytest.mark.parametrize("folder", ["../outside", "/absolute", "C:/outside"])
 def test_invalid_course_rule_directory(tmp_path, folder):
-    from bbsync.config import load_course_layout
+    from bbsync.course_layout import load_course_layout
 
     (tmp_path / "ECE3200.toml").write_text(
         f'[[rules]]\nfilename_contains = "lecture"\ndirectory = "{folder}"'
@@ -185,7 +185,7 @@ directory = 'Other'
     ],
 )
 def test_invalid_regex_rule(tmp_path, pattern, folder):
-    from bbsync.config import load_course_layout
+    from bbsync.course_layout import load_course_layout
 
     (tmp_path / "X.toml").write_text(
         f"[[rules]]\nfilename_regex = '{pattern}'\ndirectory = '{folder}'"
@@ -195,7 +195,7 @@ def test_invalid_regex_rule(tmp_path, pattern, folder):
 
 
 def test_regex_capture_cannot_inject_path(tmp_path):
-    from bbsync.config import load_course_layout
+    from bbsync.course_layout import load_course_layout
 
     (tmp_path / "X.toml").write_text(
         "[[rules]]\nfilename_regex = '(?P<name>.+)'\ndirectory = '{name}'"

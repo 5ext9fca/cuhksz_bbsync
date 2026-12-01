@@ -3,7 +3,8 @@
 from contextlib import closing
 
 from .bbclient import BbClient
-from .config import load_config, load_course_layout, make_course_filter
+from .config import load_config, make_course_filter
+from .course_layout import load_course_layout
 from .downloader import mirror
 from .locking import lock
 from .logging_setup import redact

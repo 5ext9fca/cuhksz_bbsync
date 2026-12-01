@@ -121,9 +121,9 @@ def execute(store, transfer, now, download=None):
         else:
             try:
                 os.link(staged, target)
-            except FileExistsError:
+            except FileExistsError as exc:
                 if target.is_symlink() or not target.is_file() or digest(target) != digest(staged):
-                    raise ValueError(f"目标内容已变化 {target}")
+                    raise ValueError(f"目标内容已变化 {target}") from exc
     store.attachments.record_download(
         t.key,
         t.course_id,

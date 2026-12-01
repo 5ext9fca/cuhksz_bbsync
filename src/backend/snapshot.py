@@ -10,7 +10,8 @@ import tempfile
 import zipfile
 from pathlib import Path, PureWindowsPath
 
-from .config import AppPaths, load_config, load_course_layout
+from .config import AppPaths, load_config
+from .course_layout import load_course_layout
 from .locking import lock
 
 

@@ -35,7 +35,7 @@ def test_parse_utc_handles_zulu():
 def test_migration_from_v6_preserves_legacy_attachment(tmp_path):
     import sqlite3
 
-    from bbsync.config import CourseLayout
+    from bbsync.course_layout import CourseLayout
     from bbsync.downloader import mirror
     from bbsync.models import Attachment, Content, Course
 
@@ -68,7 +68,7 @@ def test_migration_from_v6_preserves_legacy_attachment(tmp_path):
             return [Attachment("slides", "slides.pdf")]
 
     course = Course("course", "CS", "CS", None, "Student", "Yes", "Classic")
-    from bbsync.config import ContainsRule
+    from bbsync.course_layout import ContainsRule
 
     layout = CourseLayout(root, [ContainsRule("slides", Path("lectures"))])
     result = mirror(Client(), store, course, tmp_path, now=now_utc(), layout=layout)

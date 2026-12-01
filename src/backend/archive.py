@@ -122,7 +122,7 @@ def finish_archive(store, key, root, current, source, destination, identity):
                 staged = Path(temp) / "copy"
                 shutil.copy2(source, staged)
                 if digest(staged) != checksum:
-                    raise ValueError(f"归档时旧文件已变化：{source}")
+                    raise ValueError(f"归档时旧文件已变化：{source}") from exc
                 try:
                     os.link(staged, destination)
                 except FileExistsError:

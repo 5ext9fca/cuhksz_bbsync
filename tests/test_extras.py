@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from bbsync.config import ContainsRule, CourseLayout
+from bbsync.course_layout import ContainsRule, CourseLayout
 from bbsync.diff import diff_announcements
 from bbsync.downloader import mirror
 from bbsync.extract import announcement_is_important

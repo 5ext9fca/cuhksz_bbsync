@@ -80,7 +80,8 @@ def test_online_and_offline_choose_same_paths(tmp_path, monkeypatch):
     from contextlib import closing
 
     from bbsync import cli
-    from bbsync.config import AppPaths, load_course_layout
+    from bbsync.config import AppPaths
+    from bbsync.course_layout import load_course_layout
 
     paths = AppPaths(tmp_path)
     paths.ensure_dirs()

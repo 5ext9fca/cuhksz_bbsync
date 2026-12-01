@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .config import LayoutMatch
+from .course_layout import LayoutMatch
 from .filenames import candidates, digest
 from .platform import is_windows
 
