@@ -8,7 +8,13 @@ from .store import parse_utc
 
 
 def build_session_summary(store, now: str, *, top_n: int = 5, stale_hours: int = 12) -> str:
-    tasks = store.outstanding_tasks()  # 未完成，按 due 升序
+    return format_session_summary(
+        store.outstanding_tasks(), store.last_scan_time(), len(store.grading_backlog(now)),
+        now, top_n=top_n, stale_hours=stale_hours,
+    )
+
+
+def format_session_summary(tasks, last, backlog_count, now, *, top_n=5, stale_hours=12) -> str:
     now_dt = parse_utc(now)
     lines: list[str] = []
 
@@ -31,7 +37,6 @@ def build_session_summary(store, now: str, *, top_n: int = 5, stale_hours: int =
                 f"  • {t['name']}（{course}）{local.strftime('%m-%d %H:%M')} [{tag}]"
             )
 
-    last = store.last_scan_time()
     if last is None:
         lines.append("（尚未扫描过，运行 bbsync scan 开始监控）")
     else:
@@ -45,7 +50,6 @@ def build_session_summary(store, now: str, *, top_n: int = 5, stale_hours: int =
                 f"⚠ 距上次扫描已约 {int(gap_h)} 小时，且有临近截止——建议 bbsync scan 刷新。"
             )
 
-    backlog = store.grading_backlog(now)
-    if backlog:
-        lines.append(f"⏳ {len(backlog)} 项已交作业逾 2 周未出分（可催老师）")
+    if backlog_count:
+        lines.append(f"⏳ {backlog_count} 项已交作业逾 2 周未出分（可催老师）")
     return "\n".join(lines)

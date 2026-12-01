@@ -28,3 +28,18 @@ def test_summary_lists_tasks_and_stale_warning():
     assert "1 项未完成" in out
     assert "_h1" in out
     assert "距上次扫描" in out  # stale + 临近 → 提醒刷新
+
+
+def test_dashboard_reads_tasks_and_last_scan_once():
+    from unittest.mock import Mock
+    from bbsync.dashboard.server import DashboardState
+
+    store = Store()
+    _seed(store, "first", "2026-06-29T15:59:00.000Z")
+    expected = build_session_summary(store, NOW)
+    observed = Mock(wraps=store)
+    payload = DashboardState(lambda: observed, lambda: NOW).tasks_payload()
+    assert payload["summary"] == expected
+    observed.actionable_tasks.assert_called_once_with()
+    observed.last_scan_time.assert_called_once_with()
+    observed.outstanding_tasks.assert_not_called()

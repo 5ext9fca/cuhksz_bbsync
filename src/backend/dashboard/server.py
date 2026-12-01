@@ -76,18 +76,23 @@ class DashboardState:
         return report
 
     def tasks_payload(self) -> dict:
-        from ..summary import build_session_summary
+        from ..summary import format_session_summary
 
         scan_status = self.scan_status()
         store = self._sf()
         try:
+            tasks = store.actionable_tasks()
+            last = store.last_scan_time()
+            now = self._now()
             return {
-                "tasks": store.actionable_tasks(),
+                "tasks": tasks,
                 "pending": store.submitted_ungraded(),  # 已提交待批改
                 "hidden": store.hidden_tasks(),          # 已删除(回收站)
-                "last_scan": store.last_scan_time(),
+                "last_scan": last,
                 "online_report": self.online_report(store),
-                "summary": build_session_summary(store, self._now()),
+                "summary": format_session_summary(
+                    [task for task in tasks if not task["done"]], last, len(store.grading_backlog(now)), now,
+                ),
                 "scan": scan_status,
             }
         finally:
