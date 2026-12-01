@@ -54,3 +54,14 @@ def test_dashboard_discovery(tmp_path):
         server.shutdown()
         thread.join()
         server.server_close()
+
+
+def test_dashboard_close_preserves_replacement_record(tmp_path):
+    paths = AppPaths(tmp_path)
+    server, port = discover_or_start(paths, 0)
+    record = paths.root / f"dashboard-{port}.json"
+    try:
+        record.write_text('"replacement"')
+    finally:
+        server.server_close()
+    assert record.read_text() == '"replacement"'

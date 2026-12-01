@@ -10,6 +10,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import parse_qs, urlsplit
 
+from .. import recovery
+from .scan_job import finished_scan, running_scan, scan_status
+
 FRONTEND = files("bbsync.frontend")
 STATIC_DIR = FRONTEND / "static"
 STATIC_TYPES = {"css": "text/css", "js": "text/javascript"}
@@ -27,10 +30,7 @@ class DashboardState:
         self._now = now_fn
         self._scan = scan_trigger
         self._scan_job = scan_job
-        self._scan_state = {
-            "id": None, "state": "idle", "started_at": None,
-            "finished_at": None, "message": "",
-        }
+        self._scan_state = scan_status()
 
     def browse(self, view, query):
         store = self._sf()
@@ -43,37 +43,14 @@ class DashboardState:
             store.close()
 
     def downloads_payload(self):
-        from ..locking import Busy, lock
-
         store = self._sf()
         try:
-            items = store.download_queue()
-            if self._paths and any(row["state"] in ("waiting", "copying", "downloading")
-                                   for row in items):
-                try:
-                    with lock(self._paths, "work"):
-                        store.interrupt_transfers()
-                        items = store.download_queue()
-                except Busy:
-                    pass
-            return {"items": items}
+            return {"items": recovery.download_queue(store, self._paths)}
         finally:
             store.close()
 
     def online_report(self, store):
-        from ..locking import Busy, lock
-
-        report = store.online_report()
-        if self._paths and report and report["state"] == "running":
-            try:
-                with lock(self._paths, "work"):
-                    report = store.online_report()
-                    if report and report["state"] == "running":
-                        report["state"] = "interrupted"
-                        store.save_online({k: v for k, v in report.items() if k not in ("dimensions", "downloads")})
-            except Busy:
-                pass
-        return report
+        return recovery.online_report(store, self._paths)
 
     def tasks_payload(self) -> dict:
         from ..summary import format_session_summary
@@ -119,16 +96,13 @@ class DashboardState:
             status = self._scan_job.start()
         elif self._scan is not None:
             # Retain synchronous callbacks for embedded dashboards and fixtures.
-            self._scan_state = {
-                "id": uuid.uuid4().hex, "state": "running", "started_at": self._now(),
-                "finished_at": None, "message": "正在扫描。",
-            }
+            self._scan_state = running_scan(self._now(), "正在扫描。")
             try:
                 self._scan()
-                self._scan_state.update(state="succeeded", message="扫描完成，清单已更新。")
+                state, message = "succeeded", "扫描完成，清单已更新。"
             except Exception:  # noqa: BLE001
-                self._scan_state.update(state="failed", message="扫描失败，请检查登录与网络。")
-            self._scan_state["finished_at"] = self._now()
+                state, message = "failed", "扫描失败，请检查登录与网络。"
+            self._scan_state = finished_scan(self._scan_state, state, self._now(), message)
             status = dict(self._scan_state)
         else:
             self._scan_state.update(state="failed", message="扫描功能未配置，请重新启动看板。")
@@ -210,6 +184,7 @@ def find_port(preferred: int, host: str = "127.0.0.1") -> int:
 
 def serve(state: DashboardState, host: str = "127.0.0.1", port: int = 8765):
     class DashboardServer(ThreadingHTTPServer):
+        unpublish = None
         instance_id = uuid.uuid4().hex
 
         def service_actions(self):
@@ -221,6 +196,8 @@ def serve(state: DashboardState, host: str = "127.0.0.1", port: int = 8765):
                 state.close()
             finally:
                 super().server_close()
+                if self.unpublish:
+                    self.unpublish()
 
     actual = find_port(port, host) if port else 0
     httpd = DashboardServer((host, actual), make_handler(state))

@@ -63,6 +63,15 @@ def discover_or_start(paths, port=None):
                 except BaseException:
                     server.server_close()
                     raise
+                def unpublish():
+                    try:
+                        with lock(paths, "dashboard"):
+                            if record.exists() and json.loads(record.read_text(encoding="utf-8")) == server.instance_id:
+                                record.unlink()
+                    except (Busy, FileNotFoundError, ValueError):
+                        pass  # Discovery validates and removes stale records on the next lookup.
+
+                server.unpublish = unpublish
                 return server, actual
         except Busy:
             if time.monotonic() >= deadline:

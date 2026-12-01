@@ -10,6 +10,18 @@ import uuid
 from ..logging_setup import redact
 
 
+def scan_status(state="idle", job_id=None, started_at=None, finished_at=None, message=""):
+    return dict(id=job_id, state=state, started_at=started_at, finished_at=finished_at, message=message)
+
+
+def running_scan(now, message):
+    return scan_status("running", uuid.uuid4().hex, now, message=message)
+
+
+def finished_scan(previous, state, now, message):
+    return scan_status(state, previous["id"], previous["started_at"], now, message[:4000])
+
+
 class ScanJob:
     def __init__(self, command, *, now_fn, timeout=900, popen=None, clock=time.monotonic, env=None):
         self._command = list(command)
@@ -24,10 +36,7 @@ class ScanJob:
         self._started = None
         self._closed = False
         self._cancel_pending = None
-        self._status = {
-            "id": None, "state": "idle", "started_at": None,
-            "finished_at": None, "message": "",
-        }
+        self._status = scan_status()
 
     def start(self) -> dict:
         with self._lock:
@@ -36,10 +45,7 @@ class ScanJob:
                 return {**self._status, "state": "failed", "message": "看板已关闭，请重新打开。"}
             if self._process is not None:
                 return dict(self._status)
-            self._status = {
-                "id": uuid.uuid4().hex, "state": "running", "started_at": self._now(),
-                "finished_at": None, "message": "正在扫描 Blackboard，课程较多时可能需要几分钟。",
-            }
+            self._status = running_scan(self._now(), "正在扫描 Blackboard，课程较多时可能需要几分钟。")
             self._started = self._clock()
             try:
                 # A file avoids a full stdout pipe blocking a long-running child.
@@ -66,7 +72,7 @@ class ScanJob:
         return redact(self._output.read(8192).decode("utf-8", errors="replace").strip())
 
     def _finish(self, state: str, message: str) -> None:
-        self._status.update(state=state, finished_at=self._now(), message=message[:4000])
+        self._status = finished_scan(self._status, state, self._now(), message)
         self._process = None
         self._cancel_pending = None
         if self._output is not None:
