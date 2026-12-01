@@ -72,3 +72,27 @@ def test_mark_done_out_of_range_raises():
     s = Store(":memory:")
     with pytest.raises(ValueError):
         run_mark_done(s, 1, done=True, now=NOW)  # 列表为空
+
+
+@pytest.mark.parametrize("count", [1, 100])
+def test_task_queries_read_once_with_stable_numbering(count):
+    from contextlib import closing
+    with closing(Store()) as store:
+        # Reverse lexical order to distinguish insertion order at equal deadlines.
+        names = [f"HW{i}" for i in reversed(range(count))]
+        for name in names:
+            _seed(store, name, name)
+        _seed(store, "waiting", "waiting", "NeedsGrading")
+        _seed(store, "hidden", "hidden", "NeedsGrading")
+        _seed(store, "zero", "zero", "NeedsGrading", 0)
+        store.set_hidden("col:_c1:hidden", True, NOW)
+        store._conn.execute("UPDATE seen_entity SET due_utc=NULL WHERE bb_id='waiting'")
+        for query, expected in [(store.actionable_tasks, names), (store.submitted_ungraded, ["waiting"])]:
+            statements = []
+            store._conn.set_trace_callback(statements.append)
+            rows = query()
+            store._conn.set_trace_callback(None)
+            assert len(statements) == 1 and statements[0].startswith("SELECT")
+            assert [row["name"] for row in rows] == expected
+        assert rows[0]["waited_days"] is None
+        assert [r["name"] for r in store.grading_backlog("2027-01-01T00:00:00.000Z")] == ["hidden"]

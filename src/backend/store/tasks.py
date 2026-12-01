@@ -11,14 +11,13 @@ class TaskStore:
         其完成状态由手动勾选(task_override.manual_done)控制，故可来回切换。
         每项含 done(bool, =手动已完成)。按截止升序。"""
         rows = self._conn.execute(
-            "SELECT * FROM seen_entity WHERE kind='column' AND archived=0 "
-            "AND due_utc IS NOT NULL ORDER BY due_utc ASC"
+            "SELECT s.*, o.manual_done FROM seen_entity s "
+            "LEFT JOIN task_override o USING(entity_key) LEFT JOIN task_hidden h USING(entity_key) "
+            "WHERE s.kind='column' AND s.archived=0 AND s.due_utc IS NOT NULL "
+            "AND h.entity_key IS NULL ORDER BY s.due_utc, s.rowid"
         ).fetchall()
-        hidden = self._hidden_keys()
         out: list[dict] = []
         for r in rows:
-            if r["entity_key"] in hidden:
-                continue  # 用户已删除(隐藏)
             payload = json.loads(r["payload_json"])
             if payload.get("score_possible") == 0:
                 continue  # 0 分占位列(如 Course Schedule Dates)非真作业
@@ -27,9 +26,6 @@ class TaskStore:
             )
             if auto_done:
                 continue  # 系统已知完成(出分/已交)，无需手动管理
-            ov = self._conn.execute(
-                "SELECT manual_done FROM task_override WHERE entity_key=?", (r["entity_key"],)
-            ).fetchone()
             out.append(
                 {
                     "entity_key": r["entity_key"],
@@ -38,7 +34,7 @@ class TaskStore:
                     "content_id": payload.get("content_id"),  # 深链到具体作业页
                     "name": payload.get("name"),
                     "due_utc": r["due_utc"],
-                    "done": bool(ov and ov["manual_done"]),
+                    "done": bool(r["manual_done"]),
                 }
             )
         return out
@@ -83,12 +79,6 @@ class TaskStore:
         )
 
     # ---------------- 删除/恢复（隐藏，回收站） ----------------
-    def _hidden_keys(self) -> set:
-        return {
-            r["entity_key"]
-            for r in self._conn.execute("SELECT entity_key FROM task_hidden").fetchall()
-        }
-
     def set_hidden(self, entity_key: str, hidden: bool, now: str) -> None:
         if hidden:
             self._conn.execute(
@@ -144,15 +134,13 @@ class TaskStore:
         注意 BB 的 status 不可靠：NeedsGrading 却带分数即已批改 → 必须 grade_score 为空;
         0 分占位列(如 Course Schedule Dates)非真作业 → 排除。"""
         rows = self._conn.execute(
-            "SELECT * FROM seen_entity WHERE kind='column' AND archived=0 "
-            "AND grade_status='NeedsGrading' AND grade_score IS NULL ORDER BY due_utc ASC"
+            "SELECT s.* FROM seen_entity s LEFT JOIN task_hidden h USING(entity_key) "
+            "WHERE s.kind='column' AND s.archived=0 AND h.entity_key IS NULL "
+            "AND s.grade_status='NeedsGrading' AND s.grade_score IS NULL ORDER BY s.due_utc, s.rowid"
         ).fetchall()
-        hidden = self._hidden_keys()
         now_dt = datetime.now(UTC)
         out: list[dict] = []
         for r in rows:
-            if r["entity_key"] in hidden:
-                continue
             payload = json.loads(r["payload_json"])
             if payload.get("score_possible") == 0:
                 continue  # 0 分占位列非真作业
