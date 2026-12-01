@@ -1,9 +1,10 @@
 let pageActive = true;
+let pageEpoch = 0;
 
 $("#themeBtn").addEventListener("click", toggleTheme);
-$("#scanBtn").addEventListener("click", doScan);
+$("#scanBtn").addEventListener("click", scanController.start);
 $("#retryBtn").addEventListener("click", () =>
-  $("#retryBtn").dataset.action === "scan" ? doScan() : load(),
+  $("#retryBtn").dataset.action === "scan" ? scanController.start() : load(),
 );
 $("#board").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-action]");
@@ -13,7 +14,7 @@ $("#board").addEventListener("click", (event) => {
     toggle(key, button.dataset.done === "true");
   else if (button.dataset.action === "hide") hide(key, true);
   else if (button.dataset.action === "restore") hide(key, false);
-  else if (button.dataset.action === "scan") doScan();
+  else if (button.dataset.action === "scan") scanController.start();
 });
 
 $("#viewNav").addEventListener("click", browseClick);
@@ -28,20 +29,30 @@ setInterval(async () => {
   if (pageActive && !document.hidden) await load();
 }, 60000);
 window.addEventListener("pagehide", () => {
-  clearTimeout(queueTimer);
   pageActive = false;
-  stopScanPolling();
-  setScanBusy(false);
+  pauseRefresh();
 });
 window.addEventListener("pageshow", (event) => {
   pageActive = true;
   if (event.persisted) {
-    refreshQueue();
-    load();
+    resumeRefresh();
   }
 });
 document.addEventListener("visibilitychange", () => {
-  refreshQueue();
-  if (document.hidden) stopScanPolling();
-  else if (pageActive) load();
+  if (document.hidden) pauseRefresh();
+  else if (pageActive) resumeRefresh();
 });
+
+function pauseRefresh() {
+  ++pageEpoch;
+  ++LOAD_SEQUENCE;
+  ++browseVersion;
+  clearTimeout(queueTimer);
+  queueLoading = false;
+  scanController.pause();
+}
+function resumeRefresh() {
+  refreshQueue();
+  load();
+  if (view !== "tasks") showBrowse();
+}

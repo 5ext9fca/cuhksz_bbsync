@@ -373,3 +373,7 @@ def test_read_only_course_announcement_and_schedule_views():
     assert "全部课程" in directory and "文件夹" in directory
     assert "&lt;unsafe&gt;" in announcements
     assert "2026-09-08" in calendar and "测验" in calendar and "已完成" in calendar
+
+
+def test_old_get_cannot_clear_running_scan_after_post():
+    assert frontend("flow_old_get_after_post")["active"]

@@ -201,7 +201,7 @@ function snapshot() {
     scanDisabled: element('scanBtn').disabled,
     scanSpinning: element('scanBtn').classList.contains('spin'),
     scanLabel: element('scanTxt').textContent,
-    active: run('SCAN_ACTIVE'),
+    active: run('scanController.active'),
     notice: element('noticeText').textContent,
     noticeVisible: !element('notice').hidden,
     retryLabel: element('retryBtn').textContent.trim(),
@@ -303,18 +303,18 @@ async function main() {
     setState(empty);
     fetchImpl = url => Promise.resolve({ ok: true, status: 200,
       json: async () => url === '/api/tasks' ? empty : { ok: true, scan: scanStatus('running') } });
-    if (scenario === 'reset_inline_scan') run('setScanBusy(true)');
-    else await run('doScan()');
+    if (scenario === 'reset_inline_scan') run('scanController.setBusy(true)');
+    else await run('scanController.start()');
     run('render()');
     const busyButton = materializeInlineScan();
     const before = { disabled: busyButton.disabled, label: busyButton.textContent };
-    if (scenario === 'reset_inline_scan') run('setScanBusy(false)');
+    if (scenario === 'reset_inline_scan') run('scanController.setBusy(false)');
     else {
       await dispatchWindow('pagehide');
       await dispatchWindow('pageshow');
     }
     const button = materializeInlineScan();
-    return { ...snapshot(), before, active: run('SCAN_ACTIVE'),
+    return { ...snapshot(), before, active: run('scanController.active'),
       inlineDisabled: button.disabled, inlineLabel: button.textContent,
       pollTimers: [...timers.values()].filter(t => t.delay === 3000).length };
   }
@@ -356,7 +356,7 @@ async function main() {
   if (scenario.startsWith('scan_')) {
     setState(structuredClone(initial));
     fetchImpl = () => failedResponse(scenario.split('_')[1]);
-    await run('doScan()');
+    await run('scanController.start()');
     return snapshot();
   }
   if (scenario.startsWith('retry_')) {
@@ -416,6 +416,17 @@ async function main() {
       return Promise.resolve({ ok: true, status: 200, json: async () => structuredClone(server) });
     };
     setState(structuredClone(initial));
+    if (flow === 'old_get_after_post') {
+      let resolveGet;
+      const normalFetch = fetchImpl;
+      fetchImpl = (url, options) => url === '/api/tasks'
+        ? new Promise(resolve => { resolveGet = resolve; }) : normalFetch(url, options);
+      const oldGet = run('load()');
+      await run('scanController.start()');
+      resolveGet({ ok: true, json: async () => structuredClone(initial) });
+      await oldGet;
+      return snapshot();
+    }
     if (flow === 'reload_running') {
       setState(null);
       await run('load()');
@@ -434,14 +445,14 @@ async function main() {
       else { server.tasks = []; server.pending = []; server.hidden = [];
         server.last_scan = '2026-08-23T02:00:00.000Z'; }
       await run('load()');
-      if (flow === 'old_backend') await run('doScan()');
+      if (flow === 'old_backend') await run('scanController.start()');
       return snapshot();
     }
     if (flow === 'launch_failure' || flow === 'legacy_post') {
       fetchImpl = () => Promise.resolve({ ok: true, status: 200, json: async () =>
         flow === 'legacy_post' ? { ok: true } : { ok: false,
           scan: { ...scanStatus('failed', '无法启动扫描，请检查本机运行环境。'), id: null } } });
-      await run('doScan()');
+      await run('scanController.start()');
       return snapshot();
     }
     if (flow === 'hide_pending_post') {
@@ -449,7 +460,7 @@ async function main() {
       const normalFetch = fetchImpl;
       fetchImpl = (url, options) => options.method === 'POST'
         ? new Promise(resolve => { accept = resolve; }) : normalFetch(url, options);
-      const pending = run('doScan()');
+      const pending = run('scanController.start()');
       await dispatchWindow('pagehide');
       accept({ ok: true, status: 200, json: async () => ({ ok: true, scan: server.scan }) });
       await pending;
@@ -457,7 +468,7 @@ async function main() {
       await dispatchWindow('pageshow');
       return { ...snapshot(), hidden };
     }
-    await run('doScan()');
+    await run('scanController.start()');
     if (flow === 'restore_running') {
       await dispatchWindow('pagehide');
       const hidden = snapshot();
@@ -467,7 +478,7 @@ async function main() {
     if (flow === 'long_running' || flow === 'long_completion') {
       let polls = 0;
       for (let i = 0; i < 22; i++) if (await pollOnce()) polls++;
-      await run('doScan()');
+      await run('scanController.start()');
       const beforeCompletion = snapshot();
       if (flow === 'long_completion') {
         server.scan = scanStatus('succeeded', '扫描已完成。');

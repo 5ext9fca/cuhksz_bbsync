@@ -116,7 +116,7 @@ function render() {
   if (todo.length)
     html += `<div class="list">${todo.map(taskRow).join("")}</div>`;
   else if (!STATE.last_scan)
-    html += `<div class="empty"><span class="empty-symbol">${icon("calendar")}</span><h3>从第一次同步开始</h3><p>扫描 Blackboard，将课程与作业整理到这里。</p><button class="scan" type="button" data-action="scan" ${SCAN_ACTIVE ? "disabled" : ""}>${icon("refresh")}${SCAN_ACTIVE ? "扫描中" : "扫描课程"}</button></div>`;
+    html += `<div class="empty"><span class="empty-symbol">${icon("calendar")}</span><h3>从第一次同步开始</h3><p>扫描 Blackboard，将课程与作业整理到这里。</p><button class="scan" type="button" data-action="scan" ${scanController.active ? "disabled" : ""}>${icon("refresh")}${scanController.active ? "扫描中" : "扫描课程"}</button></div>`;
   else
     html += `<div class="empty"><span class="empty-symbol">${icon("check")}</span><h3>暂时没有待完成的作业</h3><p>${stale ? "当前缓存中没有待完成的作业，请扫描确认最新情况。" : pend.length ? "已提交的作业，可以在下方查看批改进度。" : "清单已整理好，留一点时间给自己。"}</p></div>`;
   html += `<div class="groups">${group("pw", "已提交 · 待批改", pend, pendingRow)}${group("dw", "已完成", done, taskRow)}${group("hw", "已隐藏", hidden, hiddenRow)}</div>`;
@@ -126,9 +126,8 @@ function render() {
     ? `上次扫描 · ${elapsedSince(last, now)}`
     : "尚未扫描";
   $("#demoLabel").hidden = !STATE.demo;
-  if (!LOAD_ERROR) {
-    if (scanNotice) notice(scanNotice, scanNoticeKind, !SCAN_ACTIVE, scanNoticeAction);
-    else if (stale)
+  if (!LOAD_ERROR && !scanController.renderNotice()) {
+    if (stale)
       notice(
         "清单超过 12 小时未更新；当前记录可能不完整，建议扫描一次。",
         "warning",
@@ -172,7 +171,7 @@ async function load() {
     renderOnlineReport(data.online_report);
     if (view !== "tasks" && previousScan !== data.last_scan) showBrowse();
     LOAD_ERROR = false;
-    if (!scanRequestPending) syncScanStatus(data.scan);
+    scanController.observe(data.scan);
     render();
     return true;
   } catch (_) {

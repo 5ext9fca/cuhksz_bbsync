@@ -1,156 +1,177 @@
-let SCAN_ACTIVE = false;
+const scanController = (() => {
+  let SCAN_ACTIVE = false;
 
-let scanTimer = null;
-let watchedScanId = null;
-let scanWaitStarted = null;
-let expiredScanId = null;
-let changedScanStatus = null;
-let scanNotice = "";
-let scanNoticeKind = "warning";
-let scanNoticeAction = "load";
-let scanPollInFlight = false;
-let scanRequestPending = false;
+  let scanTimer = null;
+  let watchedScanId = null;
+  let scanWaitStarted = null;
+  let expiredScanId = null;
+  let changedScanStatus = null;
+  let scanNotice = "";
+  let scanNoticeKind = "warning";
+  let scanNoticeAction = "load";
+  let scanPollInFlight = false;
+  let scanRequestPending = false;
 
-const SCAN_WAIT_LIMIT = 16 * 60000;
+  const SCAN_WAIT_LIMIT = 16 * 60000;
 
-function setScanBusy(busy) {
-  SCAN_ACTIVE = busy;
-  const b = $("#scanBtn");
-  b.disabled = busy;
-  b.classList.toggle("spin", busy);
-  b.setAttribute("aria-busy", String(busy));
-  $("#scanTxt").textContent = busy ? "扫描中" : "扫描更新";
-  for (const button of document.querySelectorAll(
-    '[data-action="scan"]',
-  )) {
-    button.disabled = busy;
-    button.innerHTML = `${icon("refresh")}${busy ? "扫描中" : "扫描课程"}`;
-    button.setAttribute("aria-busy", String(busy));
+  function setScanBusy(busy) {
+    SCAN_ACTIVE = busy;
+    const b = $("#scanBtn");
+    b.disabled = busy;
+    b.classList.toggle("spin", busy);
+    b.setAttribute("aria-busy", String(busy));
+    $("#scanTxt").textContent = busy ? "扫描中" : "扫描更新";
+    for (const button of document.querySelectorAll(
+      '[data-action="scan"]',
+    )) {
+      button.disabled = busy;
+      button.innerHTML = `${icon("refresh")}${busy ? "扫描中" : "扫描课程"}`;
+      button.setAttribute("aria-busy", String(busy));
+    }
   }
-}
-function validScanStatus(scan) {
-  return (
-    scan &&
-    ["idle", "running", "succeeded", "partial", "failed"].includes(scan.state) &&
-    (scan.state === "idle" || scan.state === "failed" ||
-      (typeof scan.id === "string" && scan.id.length > 0))
-  );
-}
-function stopScanPolling() {
-  clearTimeout(scanTimer);
-  scanTimer = null;
-}
-function scanWaitExpired() {
-  if (scanWaitStarted === null || Date.now() - scanWaitStarted < SCAN_WAIT_LIMIT)
-    return false;
-  expiredScanId = watchedScanId;
-  stopScanPolling();
-  setScanBusy(false);
-  scanNotice = "等待扫描结果已超过 16 分钟，暂时无法确认是否完成。清单会定期重新连接，也可点击重新连接查看。";
-  scanNoticeKind = "warning";
-  scanNoticeAction = "load";
-  notice(scanNotice, scanNoticeKind);
-  return true;
-}
-function scheduleScanPoll() {
-  if (!SCAN_ACTIVE || scanTimer !== null || scanPollInFlight ||
-      !pageActive || document.hidden) return;
-  scanTimer = setTimeout(async () => {
+  function validScanStatus(scan) {
+    return (
+      scan &&
+      ["idle", "running", "succeeded", "partial", "failed"].includes(scan.state) &&
+      (scan.state === "idle" || scan.state === "failed" ||
+        (typeof scan.id === "string" && scan.id.length > 0))
+    );
+  }
+  function stopScanPolling() {
+    clearTimeout(scanTimer);
     scanTimer = null;
-    if (!SCAN_ACTIVE || !pageActive || document.hidden || scanWaitExpired()) return;
-    scanPollInFlight = true;
-    try {
-      await load();
-    } finally {
-      scanPollInFlight = false;
-      scheduleScanPoll();
-    }
-  }, 3000);
-}
-function syncScanStatus(scan) {
-  scanNoticeAction = "load";
-  if (!validScanStatus(scan)) {
+  }
+  function scanWaitExpired() {
+    if (scanWaitStarted === null || Date.now() - scanWaitStarted < SCAN_WAIT_LIMIT)
+      return false;
+    expiredScanId = watchedScanId;
     stopScanPolling();
     setScanBusy(false);
-    scanNotice = "当前看板服务未提供扫描状态。请重启本机 bbsync 看板，再查看或发起扫描。";
+    scanNotice = "等待扫描结果已超过 16 分钟，暂时无法确认是否完成。清单会定期重新连接，也可点击重新连接查看。";
     scanNoticeKind = "warning";
-    return;
-  }
-  const statusKey = `${scan.state}:${scan.id ?? ""}`;
-  // Adopt the latest running operation; a different terminal record cannot
-  // establish how the previously watched operation ended.
-  if (watchedScanId && scan.id !== watchedScanId && scan.state !== "running") {
-    stopScanPolling();
-    setScanBusy(false);
-    watchedScanId = null;
-    scanWaitStarted = null;
-    expiredScanId = null;
-    changedScanStatus = statusKey;
-    scanNotice = "扫描记录已变化，之前结果无法确认；当前显示最新清单。";
-    scanNoticeKind = "warning";
-    return;
-  }
-  if (scan.state === "running") {
-    if (scan.id === expiredScanId) return;
-    changedScanStatus = null;
-    if (watchedScanId !== scan.id || scanWaitStarted === null) {
-      watchedScanId = scan.id;
-      scanWaitStarted = Date.now();
-    }
-    if (!pageActive) return;
-    setScanBusy(true);
-    scanNotice = `${scan.message || "正在扫描课程。"} 清单会自动更新，下方保留上次读取的记录。`;
-    scanNoticeKind = "warning";
-    if (!scanWaitExpired()) scheduleScanPoll();
-    return;
-  }
-  const completedRequest = watchedScanId && scan.id === watchedScanId;
-  stopScanPolling();
-  setScanBusy(false);
-  watchedScanId = null;
-  scanWaitStarted = null;
-  expiredScanId = null;
-  if (changedScanStatus === statusKey) return;
-  changedScanStatus = null;
-  scanNotice = scan.state === "failed"
-    ? scan.message || "扫描未能完成，请检查登录状态后重试。"
-    : scan.state === "partial"
-      ? scan.message || "扫描部分完成，仍有课程无法读取，请稍后重试。"
-      : "";
-  scanNoticeKind = scan.state === "failed" ? "error" : "warning";
-  if (scan.state === "failed" || scan.state === "partial")
-    scanNoticeAction = "scan";
-  if (completedRequest && scan.state === "succeeded")
-    toast(scan.message || "扫描已完成，清单已更新。");
-}
-async function doScan() {
-  if (SCAN_ACTIVE) return;
-  if (STATE && !validScanStatus(STATE.scan)) {
-    syncScanStatus(STATE.scan);
+    scanNoticeAction = "load";
     notice(scanNotice, scanNoticeKind);
-    return;
+    return true;
   }
-  setScanBusy(true);
-  scanRequestPending = true;
-  if (scanNotice) notice(scanNotice, scanNoticeKind, false, scanNoticeAction);
-  try {
-    const result = await request("/api/scan", { method: "POST" });
+  function scheduleScanPoll() {
+    if (!SCAN_ACTIVE || scanTimer !== null || scanPollInFlight ||
+        !pageActive || document.hidden) return;
+    scanTimer = setTimeout(async () => {
+      scanTimer = null;
+      if (!SCAN_ACTIVE || !pageActive || document.hidden || scanWaitExpired()) return;
+      scanPollInFlight = true;
+      try {
+        await load();
+      } finally {
+        scanPollInFlight = false;
+        scheduleScanPoll();
+      }
+    }, 3000);
+  }
+  function syncScanStatus(scan) {
+    scanNoticeAction = "load";
+    if (!validScanStatus(scan)) {
+      stopScanPolling();
+      setScanBusy(false);
+      scanNotice = "当前看板服务未提供扫描状态。请重启本机 bbsync 看板，再查看或发起扫描。";
+      scanNoticeKind = "warning";
+      return;
+    }
+    const statusKey = `${scan.state}:${scan.id ?? ""}`;
+    // Adopt the latest running operation; a different terminal record cannot
+    // establish how the previously watched operation ended.
+    if (watchedScanId && scan.id !== watchedScanId && scan.state !== "running") {
+      stopScanPolling();
+      setScanBusy(false);
+      watchedScanId = null;
+      scanWaitStarted = null;
+      expiredScanId = null;
+      changedScanStatus = statusKey;
+      scanNotice = "扫描记录已变化，之前结果无法确认；当前显示最新清单。";
+      scanNoticeKind = "warning";
+      return;
+    }
+    if (scan.state === "running") {
+      if (scan.id === expiredScanId) return;
+      changedScanStatus = null;
+      if (watchedScanId !== scan.id || scanWaitStarted === null) {
+        watchedScanId = scan.id;
+        scanWaitStarted = Date.now();
+      }
+      if (!pageActive) return;
+      setScanBusy(true);
+      scanNotice = `${scan.message || "正在扫描课程。"} 清单会自动更新，下方保留上次读取的记录。`;
+      scanNoticeKind = "warning";
+      if (!scanWaitExpired()) scheduleScanPoll();
+      return;
+    }
+    const completedRequest = watchedScanId && scan.id === watchedScanId;
+    stopScanPolling();
+    setScanBusy(false);
     watchedScanId = null;
     scanWaitStarted = null;
     expiredScanId = null;
-    syncScanStatus(result.scan);
-  } catch (error) {
-    stopScanPolling();
-    setScanBusy(false);
-    if (validScanStatus(error.responseData?.scan))
-      syncScanStatus(error.responseData.scan);
-    else {
-      scanNotice = "暂时无法确认扫描请求，请稍后重新连接查看；当前清单未作更改。";
-      scanNoticeKind = "error";
-      scanNoticeAction = "load";
-    }
-  } finally {
-    scanRequestPending = false;
-    if (scanNotice) notice(scanNotice, scanNoticeKind, !SCAN_ACTIVE, scanNoticeAction);
+    if (changedScanStatus === statusKey) return;
+    changedScanStatus = null;
+    scanNotice = scan.state === "failed"
+      ? scan.message || "扫描未能完成，请检查登录状态后重试。"
+      : scan.state === "partial"
+        ? scan.message || "扫描部分完成，仍有课程无法读取，请稍后重试。"
+        : "";
+    scanNoticeKind = scan.state === "failed" ? "error" : "warning";
+    if (scan.state === "failed" || scan.state === "partial")
+      scanNoticeAction = "scan";
+    if (completedRequest && scan.state === "succeeded")
+      toast(scan.message || "扫描已完成，清单已更新。");
   }
-}
+  async function doScan() {
+    if (SCAN_ACTIVE) return;
+    if (STATE && !validScanStatus(STATE.scan)) {
+      syncScanStatus(STATE.scan);
+      notice(scanNotice, scanNoticeKind);
+      return;
+    }
+    const epoch = pageEpoch;
+    ++LOAD_SEQUENCE;
+    setScanBusy(true);
+    scanRequestPending = true;
+    if (scanNotice) notice(scanNotice, scanNoticeKind, false, scanNoticeAction);
+    try {
+      const result = await request("/api/scan", { method: "POST" });
+      if (epoch !== pageEpoch) return;
+      ++LOAD_SEQUENCE;
+      watchedScanId = null;
+      scanWaitStarted = null;
+      expiredScanId = null;
+      syncScanStatus(result.scan);
+    } catch (error) {
+      if (epoch !== pageEpoch) return;
+      ++LOAD_SEQUENCE;
+      stopScanPolling();
+      setScanBusy(false);
+      if (validScanStatus(error.responseData?.scan))
+        syncScanStatus(error.responseData.scan);
+      else {
+        scanNotice = "暂时无法确认扫描请求，请稍后重新连接查看；当前清单未作更改。";
+        scanNoticeKind = "error";
+        scanNoticeAction = "load";
+      }
+    } finally {
+      if (epoch !== pageEpoch) return;
+      scanRequestPending = false;
+      if (scanNotice) notice(scanNotice, scanNoticeKind, !SCAN_ACTIVE, scanNoticeAction);
+    }
+  }
+
+  return {
+    start: doScan,
+    observe(scan) { if (!scanRequestPending) syncScanStatus(scan); },
+    get active() { return SCAN_ACTIVE; },
+    renderNotice() {
+      if (scanNotice) notice(scanNotice, scanNoticeKind, !SCAN_ACTIVE, scanNoticeAction);
+      return Boolean(scanNotice);
+    },
+    pause() { scanRequestPending = false; stopScanPolling(); setScanBusy(false); },
+    setBusy: setScanBusy,
+  };
+})();

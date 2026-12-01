@@ -9,10 +9,12 @@ let queueTimer, queueLoading = false;
 async function refreshQueue() {
   clearTimeout(queueTimer);
   if (!pageActive || document.hidden || queueLoading) return;
+  const epoch = pageEpoch;
   queueLoading = true;
   let delay = 5000;
   try {
     const {items} = await request("/api/downloads", {cache:"no-store"});
+    if (epoch !== pageEpoch) return;
     const rows = items.map(item => {
       let detail = transferNames[item.state] || "";
       if (["downloading", "copying", "waiting"].includes(item.state)) delay = 1000;
@@ -27,8 +29,10 @@ async function refreshQueue() {
     $("#downloadRows").innerHTML = rows.join("") || "暂无下载记录";
     $("#downloadError").textContent = "";
   } catch {
+    if (epoch !== pageEpoch) return;
     $("#downloadError").textContent = "下载队列刷新失败，稍后自动重试。";
   } finally {
+    if (epoch !== pageEpoch) return;
     queueLoading = false;
     if (pageActive && !document.hidden) queueTimer = setTimeout(refreshQueue, delay);
   }
