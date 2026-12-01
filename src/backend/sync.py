@@ -1,7 +1,6 @@
 """Online synchronization, course discovery and result persistence."""
 from contextlib import closing
 
-from .auth import login as adfs_login
 from .bbclient import API, BB, BbClient
 from .config import load_config, load_course_layout, make_course_filter
 from .downloader import mirror
@@ -12,7 +11,7 @@ from .notifier import MacNotifier, deliver_pending
 from .outcome import RunResult, course_summary
 from .scanner import ScanResult, scan
 from .secrets import load_credentials
-from .session import ensure_session, save_session
+from .session import ensure_session, refresh_session
 from .store import Store, now_utc
 from .transport import CurlCffiTransport
 
@@ -22,8 +21,7 @@ def authenticated_client(paths, store, creds):
     verified_identity = None
 
     def relogin():
-        adfs_login(transport, creds)
-        save_session(transport, paths.session_path)
+        refresh_session(transport, store, creds, paths.session_path, now_utc())
 
     def verify(t):
         nonlocal verified_identity

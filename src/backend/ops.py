@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import shutil
 
+from .session import invalidate_session
 from .platform import is_macos
 
 
@@ -57,7 +58,7 @@ def run_uninstall(paths, *, purge_db: bool = False, purge_downloads_dir: str | N
     clear_credentials()
     done.append("已清除钥匙串中的学校凭据")
     if paths.session_path.exists():
-        paths.session_path.unlink()
+        invalidate_session(paths.session_path)
         done.append("已删除会话缓存(cookie)")
     if purge_db and paths.db_path.exists():
         paths.db_path.unlink()

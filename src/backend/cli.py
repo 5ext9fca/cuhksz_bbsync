@@ -12,6 +12,7 @@ from . import sync
 from .logging_setup import redact
 from .bbclient import BbClient
 from .config import DEFAULT_CONFIG_TOML, AppPaths, load_config
+from .session import invalidate_session
 from .platform import default_download_dir, is_windows
 from .secrets import Credentials, load_credentials, store_credentials
 from .store import Store, now_utc, parse_utc
@@ -135,7 +136,7 @@ def reset_local_auth(paths: AppPaths) -> None:
     store = Store(paths.db_path)
     try:
         # 先使旧账号的 cookie 失效；无法清除时保留熔断状态。
-        paths.session_path.unlink(missing_ok=True)
+        invalidate_session(paths.session_path)
         store.reset_auth_failures()
     finally:
         store.close()
@@ -205,7 +206,7 @@ def cmd_find(args) -> int:
     with _local_store(AppPaths()) as store:
         hits = store.search_downloads(args.kw)
     if not hits:
-        print(f"未找到匹配 '{args.kw}' 的已下载文件（先 bbsync download 下载课件）")
+        print(f"未找到匹配 '{args.kw}' 的已下载文件（先用 bbsync files pull <课程> 下载课件）")
     else:
         print("\n".join(hits))
     return 0
@@ -319,8 +320,7 @@ def cmd_daemon(args):
         signal.signal(signal.SIGTERM, previous)
 
 
-def main(argv=None) -> int:
-    _configure_console()
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="bbsync")
     sub = p.add_subparsers(dest="cmd", required=True)
     from .filenames import repair
@@ -376,6 +376,12 @@ def main(argv=None) -> int:
     p_un.add_argument("--purge-db", action="store_true", help="同时删除本地数据库")
     p_un.add_argument("--yes", action="store_true", help="跳过确认")
     p_un.set_defaults(fn=cmd_uninstall)
+    return p
+
+
+def main(argv=None) -> int:
+    _configure_console()
+    p = build_parser()
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["download"]:
         p.error("请使用 bbsync files pull")

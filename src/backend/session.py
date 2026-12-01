@@ -4,26 +4,28 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
 from .auth import login as adfs_login
 from .errors import AuthCircuitOpenError, CredentialError
-from .platform import is_windows
 from .secrets import Credentials
 
 
 def save_session(transport, path) -> None:
     data = json.dumps(transport.export_cookies())
-    tmp = str(path) + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # 创建即受限
+    tmp = tempfile.NamedTemporaryFile(dir=Path(path).parent, delete=False)
     try:
-        os.write(fd, data.encode("utf-8"))
+        with tmp:
+            tmp.write(data.encode("utf-8"))
+        os.replace(tmp.name, path)
     finally:
-        os.close(fd)
-    os.replace(tmp, path)  # 原子
-    if not is_windows():
-        os.chmod(path, 0o600)
+        Path(tmp.name).unlink(missing_ok=True)
+
+
+def invalidate_session(path):
+    Path(path).unlink(missing_ok=True)
 
 
 def load_session(transport, path) -> bool:
@@ -50,6 +52,10 @@ def ensure_session(
     # 只有明确的未认证响应才需要重登；断网或服务异常不能证明缓存失效。
     if load_session(transport, session_path) and verify(transport):
         return
+    refresh_session(transport, store, creds, session_path, now)
+
+
+def refresh_session(transport, store, creds, session_path, now):
     if store.auth_circuit_open(now):
         raise AuthCircuitOpenError("认证连续失败已熔断，请稍后重试或重新 bbsync setup")
     try:

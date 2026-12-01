@@ -171,3 +171,30 @@ def test_bbclient_session_refresh_error_when_still_401():
 
     with pytest.raises(SessionRefreshError):
         BbClient(Always401(), relogin=lambda: None).get_me()
+
+
+def test_concurrent_session_updates(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import closing
+    from threading import Barrier
+
+    db = tmp_path / "state.db"
+    Store(db).close()
+    barrier = Barrier(2)
+    cache = tmp_path / "session"
+
+    def update(value):
+        transport = FakeTransport()
+        transport.import_cookies([dict(COOKIE[0], value=value)])
+        with closing(Store(db)) as store:
+            barrier.wait(timeout=5)
+            sess.save_session(transport, cache)
+            return store.record_auth_failure(NOW, threshold=2)
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(update, ["one", "two"])) == [False, True]
+    transport = FakeTransport()
+    assert sess.load_session(transport, cache)
+    assert transport.export_cookies()[0]["value"] in {"one", "two"}
+    if os.name != "nt":
+        assert stat.S_IMODE(cache.stat().st_mode) == 0o600

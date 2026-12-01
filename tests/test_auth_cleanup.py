@@ -128,3 +128,23 @@ def test_command_closes_store(tmp_path, monkeypatch, command, failure):
     monkeypatch.setattr(cli.sync, "mirror", Mock(side_effect=RuntimeError("download")))
     assert cli.main(command) == int(failure is not None)
     store.close.assert_called_once_with()
+
+
+def test_mid_request_refresh_obeys_circuit(cached_auth):
+    from bbsync.errors import AuthCircuitOpenError
+
+    transport, _, login = cached_auth
+    transport.routes[("GET", ME_URL)] = Response(200, {"Content-Type": "application/json"},
+                                                '{"id":"user"}', ME_URL)
+    with cli._authed() as (client, store, _):
+        client.get_me()
+        transport.routes[("GET", ME_URL)] = Response(401, {}, "", ME_URL)
+        login.side_effect = CredentialError("invalid")
+        for _ in range(2):
+            with pytest.raises(CredentialError):
+                client.get_me()
+        with pytest.raises(AuthCircuitOpenError):
+            client.get_me()
+        with pytest.raises(AuthCircuitOpenError):
+            client.get_me()
+        assert login.call_count == 3
