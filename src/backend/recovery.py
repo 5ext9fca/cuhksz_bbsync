@@ -1,6 +1,7 @@
 """Recover interrupted online work when a reader can acquire the profile work lock."""
 from .store.attachments import ACTIVE_TRANSFERS
 from .locking import Busy, lock
+from .store import now_utc
 
 
 def download_queue(store, paths):
@@ -22,8 +23,8 @@ def online_report(store, paths):
             with lock(paths, "work"):
                 report = store.online_record()
                 if report and report["state"] == "running":
-                    report["state"] = "interrupted"
-                    store.save_online(report)
+                    store.interrupt_runs(now_utc())
+                    store.interrupt_transfers()
         except Busy:
             pass
     return store.online_report()

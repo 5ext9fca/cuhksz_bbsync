@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 from .config import AppPaths
+from .store.attachments import AttachmentPaths
 
 
 def digest(path):
@@ -29,22 +30,11 @@ def clean_name(path, key):
     return path.with_name(match[1] + path.suffix) if match else None
 
 
-def archive_reservations(db):
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_archive'").fetchone():
-        return set(), set()
-    keys, paths = set(), set()
-    for key, current, source, destination in db.execute(
-        "SELECT att_key,current_path,source,destination FROM pending_archive"
-    ):
-        keys.add(key)
-        paths.update(map(Path, (current, source, destination)))
-    return keys, paths
-
-
 def plan(db):
-    rows = db.execute("SELECT att_key, local_path FROM download ORDER BY att_key").fetchall()
+    repository = AttachmentPaths(db)
+    rows = repository.tracked_paths()
     reserved = {Path(path) for _, path in rows}
-    pending, archive_paths = archive_reservations(db)
+    pending, archive_paths = repository.archive_reservations()
     reserved.update(archive_paths)
     changes = []
     skipped = []
@@ -78,24 +68,18 @@ def plan(db):
 def apply_entry(db, entry):
     old, new = Path(entry["old"]), Path(entry["new"])
     checksum, key = entry["sha256"], entry["key"]
-    pending, paths = archive_reservations(db)
+    repository = AttachmentPaths(db)
+    pending, paths = repository.archive_reservations()
     if key in pending or old in paths or new in paths:
         raise ValueError(f"路径涉及待办归档：{old} → {new}")
     for path in (old, new):
         if path.resolve() != path or path.exists() and (not path.is_file() or digest(path) != checksum):
             raise ValueError(f"文件已变化：{path}")
-    if db.execute("SELECT 1 FROM download WHERE local_path IN (?, ?) AND att_key IS NOT ?",
-                  (str(old), str(new), key)).fetchone():
-        raise ValueError(f"映射已变化：{old}")
-    if key:
-        row = db.execute("SELECT local_path FROM download WHERE att_key=?", (key,)).fetchone()
-        if not row or row[0] not in (str(old), str(new)):
-            raise ValueError(f"映射已变化：{old}")
+    repository.verify_mapping(key, old, new)
     if not new.exists():
         os.link(old, new)
     if key:
-        with db:
-            db.execute("UPDATE download SET local_path=? WHERE att_key=?", (str(new), key))
+        repository.update_mapping(key, new)
     old.unlink(missing_ok=True)
 
 
@@ -105,7 +89,7 @@ def repair(args):
         print("没有下载数据库。")
         return 0
     with sqlite3.connect(paths.db_path) as db:
-        journal = paths.root / "filename-repair.json"
+        journal = paths.root / "filename-repair-v2.json"
         if journal.exists():
             run = Path(json.loads(journal.read_text()))
             changes, skipped = json.loads((run / "mapping.json").read_text())

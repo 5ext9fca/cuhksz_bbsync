@@ -9,7 +9,6 @@ def test_unregistered_attachment_uses_remote_folder(tmp_path):
 
 
 def test_retry_after_publication_preserves_unrelated_file(tmp_path, monkeypatch):
-    from bbsync.downloader import MirrorResult
     from bbsync.files.execute import Transfer, execute
     from bbsync.store import Store
     import pytest
@@ -26,8 +25,8 @@ def test_retry_after_publication_preserves_unrelated_file(tmp_path, monkeypatch)
     with monkeypatch.context() as patch:
         patch.setattr(store, "record_download", interrupt)
         with pytest.raises(OSError):
-            execute(store, transfer, "now", MirrorResult(), download)
-    execute(store, transfer, "now", MirrorResult(), download)
+            execute(store, transfer, "now", download)
+    execute(store, transfer, "now", download)
     reused = tmp_path / "slides (2).pdf"
     assert store.search_downloads("slides") == [str(reused)]
     assert reused.read_bytes() == b"remote"

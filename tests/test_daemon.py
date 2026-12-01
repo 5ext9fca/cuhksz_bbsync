@@ -137,14 +137,14 @@ def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
     (folder / "BAD.toml").write_text("root = false")
     (folder / "GOOD.toml").write_text("")
     result = cli.sync.run_online(paths, "sync")
-    assert result.state == "partial" and "BAD.toml" in result.render()
+    assert result.state == "partial" and "BAD.toml" in cli.render_run(result)
     assert seen == ["GOOD"]
     def scan_failure(*args, **kwargs):
         raise RuntimeError("scan failed")
 
     monkeypatch.setattr(cli.sync, "_scan_report", scan_failure)
     result = cli.sync.run_online(paths, "daemon")
-    assert result.state == "partial" and "scan failed" in result.render()
+    assert result.state == "partial" and "scan failed" in cli.render_run(result)
     from contextlib import closing
     from bbsync.store import Store
     with closing(Store(paths.db_path)) as store:

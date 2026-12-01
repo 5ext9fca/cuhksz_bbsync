@@ -9,7 +9,7 @@ import tempfile
 import zipfile
 from pathlib import Path, PureWindowsPath
 
-from .config import AppPaths, load_config, load_course_layout, make_course_filter
+from .config import AppPaths, load_config, load_course_layout
 from .locking import lock
 
 
@@ -75,7 +75,7 @@ def stage(archive, directory):
         path.write_bytes(archive.read(entry))
         try:
             if name == "config.toml":
-                make_course_filter(load_config(path))
+                load_config(path)
             else:
                 load_course_layout(path.parent, path.stem)
         except Exception as exc:

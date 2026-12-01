@@ -2,32 +2,56 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from .common import Change, _add_seconds
+from ..models import CourseRef
+from .common import _add_seconds
+from ..facts import Change
+from ..notifier import event_text
+from ..dedup import make_dedup_key
+from .snapshots import decode, encode
 
 
 class ScanStore:
+    def __init__(self, connection, transaction):
+        self._conn = connection
+        self._transaction = transaction
+
     def record_issue(self, scan_id, course, dimension, error):
         self._conn.execute("INSERT OR REPLACE INTO scan_issue VALUES(?,?,?,?)",
                            (scan_id, course, dimension, error))
 
-    def save_roster(self, courses):
-        roster = [{"id": c.id, "code": c.course_id, "name": c.name} for c in courses]
-        self._conn.execute("INSERT OR REPLACE INTO meta VALUES ('course_roster', ?)",
-                           (json.dumps(roster, ensure_ascii=False),))
+    def course_directory(self):
+        return {row["id"]: CourseRef(**dict(row)) for row in
+                self._conn.execute("SELECT * FROM course_directory")}
+
+    def register_courses(self, courses):
+        self._conn.executemany(
+            "INSERT INTO course_directory VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET "
+            "code=excluded.code, name=excluded.name",
+            [(course.id, course.course_id, course.name) for course in courses],
+        )
+
+    def save_roster(self, courses, scan_id):
+        with self._transaction():
+            self._conn.executemany("INSERT INTO scan_scope VALUES (?,?)",
+                                   [(scan_id, course.id) for course in courses])
+            self._conn.execute("INSERT OR REPLACE INTO meta VALUES ('latest_scope', ?)", (scan_id,))
 
     def apply_dimension(self, changes, now, cid, dimension, scan_id):
         with self._transaction():
-            inserted = sum(self._apply_change(change, now) for change in changes)
+            inserted = sum(self._apply_change(change, now, cid, scan_id) for change in changes)
             self._conn.execute("INSERT OR REPLACE INTO browse_generation VALUES (?, ?, ?)",
                                (cid, dimension, scan_id))
             if not self.baseline_established(cid, dimension):
                 self.establish_baseline(cid, dimension, now)
         return inserted
 
-    def start_scan(self, now: str) -> int:
-        cur = self._conn.execute(
-            "INSERT INTO scan_run(started_at, status) VALUES(?, 'running')", (now,)
-        )
+    def start_scan(self, now: str, run_id=None) -> int:
+        with self._transaction():
+            cur = self._conn.execute(
+                "INSERT INTO scan_run(started_at, status) VALUES(?, 'running')", (now,)
+            )
+            if run_id is not None:
+                self._conn.execute("INSERT INTO run_scan VALUES (?,?)", (run_id, cur.lastrowid))
         return cur.lastrowid
 
     def finish_scan(self, scan_id: int, status: str, now: str) -> None:
@@ -63,49 +87,41 @@ class ScanStore:
         )
 
     # ---------------- known set (含 archived，附录 C M6) ----------------
-    def known_entities(self, course_id: str, kind: str) -> dict[str, sqlite3.Row]:
+    def known_entities(self, course_id: str, kind: str) -> dict:
         rows = self._conn.execute(
             "SELECT * FROM seen_entity WHERE course_id=? AND kind=?", (course_id, kind)
         ).fetchall()
-        return {r["entity_key"]: r for r in rows}
+        return {r["entity_key"]: decode(r) for r in rows}
 
     def mark_archived(self, entity_key: str) -> None:
         self._conn.execute("UPDATE seen_entity SET archived=1 WHERE entity_key=?", (entity_key,))
 
     # ---------------- core: 单事务写 seen + 事件 ----------------
-    def apply_change(self, change: Change, now: str) -> int:
+    def apply_change(self, change: Change, now: str, cid: str, scan_id: int) -> int:
         """单事务: upsert seen_entity + INSERT OR IGNORE 每个事件。返回新插入事件数。"""
         with self._transaction():
-            return self._apply_change(change, now)
+            return self._apply_change(change, now, cid, scan_id)
 
-    def _apply_change(self, change, now):
-        self._upsert_seen(change.seen, now)
+    def _apply_change(self, change, now, cid, scan_id):
+        self._upsert_seen(change, now, cid, scan_id)
         inserted = 0
         for ev in change.events:
+            title, detail = event_text(ev, change.snapshot)
             cur = self._conn.execute(
                 "INSERT OR IGNORE INTO event"
                 "(dedup_key, entity_key, event_type, state, title, detail, created_at) "
                 "VALUES(?, ?, ?, 'PENDING_NOTIFY', ?, ?, ?)",
-                (ev["dedup_key"], ev["entity_key"], ev["event_type"], ev["title"],
-                 ev.get("detail"), now),
+                (make_dedup_key(ev.kind, change.key, ev.variant), change.key, ev.kind, title, detail, now),
             )
             if cur.rowcount > 0:
                 inserted += 1
         return inserted
 
-    def _upsert_seen(self, seen: dict, now: str) -> None:
-        params = {
-            "entity_key": seen["entity_key"],
-            "kind": seen["kind"],
-            "course_id": seen["course_id"],
-            "bb_id": seen["bb_id"],
-            "due_utc": seen.get("due_utc"),
-            "grade_status": seen.get("grade_status"),
-            "grade_score": seen.get("grade_score"),
-            "payload_json": json.dumps(seen["payload"], ensure_ascii=False),
-            "scan_id": seen.get("scan_id"),
-            "now": now,
-        }
+    def _upsert_seen(self, change, now, cid, scan_id):
+        kind, ident, due, status, score, payload = encode(change.snapshot)
+        params = dict(entity_key=change.key, kind=kind, course_id=cid, bb_id=ident,
+                      due_utc=due, grade_status=status, grade_score=score,
+                      payload_json=json.dumps(payload, ensure_ascii=False), scan_id=scan_id, now=now)
         self._conn.execute(
             """INSERT INTO seen_entity
                  (entity_key, kind, course_id, bb_id, due_utc, grade_status, grade_score,
@@ -123,7 +139,10 @@ class ScanStore:
             params,
         )
 
-    # ---------------- 通知 outbox ----------------
+class NotificationStore:
+    def __init__(self, connection):
+        self._conn = connection
+
     def claim_pending_events(self, now: str, limit: int = 50) -> list[sqlite3.Row]:
         return self._conn.execute(
             "SELECT * FROM event WHERE state='PENDING_NOTIFY' "

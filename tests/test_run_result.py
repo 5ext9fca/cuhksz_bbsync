@@ -1,15 +1,18 @@
+from bbsync.cli import exit_code
 from bbsync.downloader import MirrorResult
 from bbsync.outcome import RunResult
-from bbsync.scanner import ScanResult
+from bbsync.models import CourseRef
+from bbsync.scanner import DimensionResult, ScanResult
 
 
 def test_outcome_combines_completed_work_and_failures():
-    assert RunResult().exit_code == 0
-    assert RunResult(errors=["auth"]).exit_code == 1
-    assert RunResult(scan=ScanResult(failures=["columns"])).exit_code == 3
-    assert RunResult(errors=["scan"], courses={"a": MirrorResult()}).exit_code == 3
-    assert RunResult(courses={"a": MirrorResult(failed=1)}).exit_code == 1
-    assert RunResult(courses={"a": MirrorResult(copied=1, failed=1)}).exit_code == 3
+    assert exit_code(RunResult()) == 0
+    assert exit_code(RunResult(errors=["auth"])) == 1
+    failure = DimensionResult(CourseRef("a", "A", "Example"), "columns", "failed", "offline")
+    assert exit_code(RunResult(scan=ScanResult(dimensions=[failure]))) == 3
+    assert exit_code(RunResult(errors=["scan"], courses={"a": MirrorResult()})) == 3
+    assert exit_code(RunResult(courses={"a": MirrorResult(failed=1)})) == 1
+    assert exit_code(RunResult(courses={"a": MirrorResult(copied=1, failed=1)})) == 3
 
 
 def test_discovery_retries_failed_roster_without_repeating_identity():

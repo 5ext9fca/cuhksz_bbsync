@@ -60,8 +60,18 @@ const scanController = (() => {
       scanTimer = null;
       if (!SCAN_ACTIVE || !pageActive || document.hidden || scanWaitExpired()) return;
       scanPollInFlight = true;
+      const seq = ++LOAD_SEQUENCE;
+      const epoch = pageEpoch;
       try {
-        await load();
+        const scan = await request("/api/scan", { cache: "no-store" });
+        if (seq !== LOAD_SEQUENCE || epoch !== pageEpoch) return;
+        if (STATE) STATE = { ...STATE, scan };
+        syncScanStatus(scan);
+        if (scan?.state !== "running") await load();
+        else if (scanNotice) notice(scanNotice, scanNoticeKind, false, scanNoticeAction);
+      } catch (_) {
+        if (seq === LOAD_SEQUENCE && epoch === pageEpoch)
+          notice("连接暂时中断，当前显示上次读取的清单。");
       } finally {
         scanPollInFlight = false;
         scheduleScanPoll();

@@ -56,9 +56,9 @@ def seed_locked_home(paths):
              Column("_hidden", "Hidden assignment", DUE)],
             {"_done": ColumnStatus("None"), "_pending": ColumnStatus("NeedsGrading"),
              "_hidden": ColumnStatus("None")},
-            cid="_course", scan_id=scan_id, suppress=False,
+            cid="_course", suppress=False,
         ):
-            store.apply_change(change, NOW)
+            store.apply_change(change, NOW, "_course", scan_id)
         store.mark_manual_done("col:_course:_done", True, NOW)
         store.set_hidden("col:_course:_hidden", True, NOW)
         store.finish_scan(scan_id, "success", NOW)

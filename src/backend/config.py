@@ -23,7 +23,7 @@ class AppPaths:
 
     @property
     def db_path(self) -> Path:
-        return self.root / "state.db"
+        return self.root / "state-v2.db"
 
     @property
     def session_path(self) -> Path:
@@ -44,13 +44,33 @@ class AppPaths:
 
 
 @dataclass
+class ScanConfig:
+    include: list[str]
+    exclude: list[str]
+    archive_overdue_weeks: int
+
+
+@dataclass
+class DownloadConfig:
+    dest: str
+
+
+@dataclass
+class DaemonConfig:
+    interval_minutes: int
+
+
+@dataclass
+class DashboardConfig:
+    port: int
+
+
+@dataclass
 class Config:
-    include: list[str]  # 课程代码白名单子串(空=全部在读)
-    exclude: list[str]  # 课程代码黑名单子串(如 PED 体育)
-    archive_overdue_weeks: int  # 逾期超过多少周的未完成作业自动归档
-    download_dest: str
-    dashboard_port: int
-    interval_minutes: int = 120
+    scan: ScanConfig
+    download: DownloadConfig
+    daemon: DaemonConfig
+    dashboard: DashboardConfig
 
 
 def load_config(path) -> Config:
@@ -59,26 +79,36 @@ def load_config(path) -> Config:
     if p.exists():
         with open(p, "rb") as f:
             data = tomllib.load(f)
+    for section in ("scan", "download", "daemon", "dashboard"):
+        if not isinstance(data.get(section, {}), dict):
+            raise ValueError(f"{section} 必须是配置表")
+
+    def integer(section, name, default, minimum, maximum=None):
+        value = data.get(section, {}).get(name, default)
+        if type(value) is not int or value < minimum or maximum is not None and value > maximum:
+            raise ValueError(f"{section}.{name} 数值无效")
+        return value
+
     scan = data.get("scan", {})
-    dl = data.get("download", {})
-    dash = data.get("dashboard", {})
-    destination = dl.get("dest", str(default_download_dir()))
-    interval = data.get("daemon", {}).get("interval_minutes", 120)
-    if type(interval) is not int or interval < 1:
-        raise ValueError("daemon.interval_minutes 必须是正整数")
+    for name in ("include", "exclude"):
+        value = scan.get(name, [])
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise ValueError(f"scan.{name} 必须是字符串列表")
+    destination = data.get("download", {}).get("dest", str(default_download_dir()))
+    if not isinstance(destination, str) or not destination.strip():
+        raise ValueError("download.dest 必须是非空路径")
     return Config(
-        interval_minutes=interval,
-        include=list(scan.get("include", [])),
-        exclude=list(scan.get("exclude", [])),
-        archive_overdue_weeks=int(scan.get("archive_overdue_weeks", 4)),
-        download_dest=str(Path(destination).expanduser()),
-        dashboard_port=int(dash.get("port", 8765)),
+        ScanConfig(scan.get("include", []), scan.get("exclude", []),
+                   integer("scan", "archive_overdue_weeks", 4, 0)),
+        DownloadConfig(str(Path(destination).expanduser())),
+        DaemonConfig(integer("daemon", "interval_minutes", 120, 1)),
+        DashboardConfig(integer("dashboard", "port", 8765, 0, 65535)),
     )
 
 
 def make_course_filter(config: Config) -> Callable:
-    inc = [s.lower() for s in config.include]
-    exc = [s.lower() for s in config.exclude]
+    inc = [s.lower() for s in config.scan.include]
+    exc = [s.lower() for s in config.scan.exclude]
 
     def _filter(course) -> bool:
         cid = (course.course_id or "").lower()
@@ -133,24 +163,45 @@ def _expand_directory(directory: Path, match: re.Match[str]) -> Path:
 
 
 @dataclass
+class ContainsRule:
+    needle: str
+    directory: Path
+
+    def match(self, filename: str):
+        return self.directory if self.needle in filename.casefold() else None
+
+
+@dataclass
+class RegexRule:
+    pattern: re.Pattern[str]
+    directory: Path
+
+    def match(self, filename: str):
+        match = self.pattern.search(filename)
+        return _expand_directory(self.directory, match) if match else None
+
+
+@dataclass(frozen=True)
+class LayoutMatch:
+    index: int
+    directory: Path
+
+
+@dataclass
 class CourseLayout:
     root: Path | None
-    rules: list[tuple[str | re.Pattern[str], Path]]
+    rules: list[ContainsRule | RegexRule]
 
     def match_directory(self, filename: str) -> Path | None:
-        return self.match_rule(filename)[1]
+        match = self.match_rule(filename)
+        return match.directory if match else None
 
-    def match_rule(self, filename: str) -> tuple[int | None, Path | None]:
-        folded = filename.casefold()
-        for index, (matcher, directory) in enumerate(self.rules, 1):
-            if isinstance(matcher, str):
-                if matcher in folded:
-                    return index, Path(directory)
-                continue
-            match = matcher.search(filename)
-            if match:
-                return index, _expand_directory(directory, match)
-        return None, None
+    def match_rule(self, filename: str) -> LayoutMatch | None:
+        for index, rule in enumerate(self.rules, 1):
+            directory = rule.match(filename)
+            if directory is not None:
+                return LayoutMatch(index, directory)
+        return None
 
 
 def load_course_layout(directory: Path, course_id: str) -> CourseLayout | None:
@@ -208,5 +259,6 @@ def load_course_layout(directory: Path, course_id: str) -> CourseLayout | None:
                 matcher = value.casefold()
         except (ValueError, re.error) as exc:
             raise ValueError(f"{location}: {exc}") from exc
-        rules.append((matcher, relative))
+        rules.append(ContainsRule(matcher, relative) if isinstance(matcher, str)
+                     else RegexRule(matcher, relative))
     return CourseLayout(root, rules)

@@ -291,9 +291,9 @@ def test_dashboard_status_reports_pre_scan_failure_without_refreshing_data(tmp_p
     state = DashboardState(store_factory=lambda: Store(db), now_fn=clock.now, scan_job=job)
 
     accepted = state.trigger_scan()
-    active = state.tasks_payload()
+    active = dict(state.tasks_payload(), scan=state.scan_status())
     popen.processes[0].finish(1, "错误：账号或密码错误\n")
-    finished = state.tasks_payload()
+    finished = dict(state.tasks_payload(), scan=state.scan_status())
 
     assert accepted["ok"] is True
     assert active["scan"]["state"] == "running"

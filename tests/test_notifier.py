@@ -1,5 +1,5 @@
 from bbsync.notifier import deliver_pending
-from bbsync.store import Change, Store
+from bbsync.store import Store
 
 NOW = "2026-06-28T00:00:00.000Z"
 
@@ -18,14 +18,9 @@ class FakeNotifier:
 
 
 def _stage(store, dedup, etype="new_assignment", title="新作业: HW1", detail="截止"):
-    ch = Change(
-        seen={"entity_key": "col:_c:_x", "kind": "column", "course_id": "_c", "bb_id": "_x",
-              "due_utc": None, "grade_status": None, "grade_score": None,
-              "payload": {"name": "x"}, "scan_id": 1},
-        events=[{"dedup_key": dedup, "entity_key": "col:_c:_x", "event_type": etype,
-                 "title": title, "detail": detail}],
-    )
-    store.apply_change(ch, NOW)
+    store._conn.execute(
+        "INSERT INTO event(dedup_key,entity_key,event_type,state,title,detail,created_at) "
+        "VALUES (?, 'col:_c:_x', ?, 'PENDING_NOTIFY', ?, ?, ?)", (dedup, etype, title, detail, NOW))
 
 
 def test_success_marks_notified_and_not_resent():

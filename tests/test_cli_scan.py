@@ -62,14 +62,14 @@ def test_run_scan_first_silent_then_detects():
 
 def test_format_tasks_index_marks_and_markers():
     tasks = [
-        {"due_utc": DUE_PAST, "name": "Old", "course_id": "MAT", "done": False},
-        {"due_utc": DUE_SOON, "name": "Soon", "course_id": "CSC", "done": False},
-        {"due_utc": DUE_LATER, "name": "Later", "course_id": "STA", "done": True},
+        {"due_utc": DUE_PAST, "entity_key": "col:c:Old", "name": "Old", "course_id": "MAT", "done": False},
+        {"due_utc": DUE_SOON, "entity_key": "col:c:Soon", "name": "Soon", "course_id": "CSC", "done": False},
+        {"due_utc": DUE_LATER, "entity_key": "col:c:Later", "name": "Later", "course_id": "STA", "done": True},
     ]
     lines = format_tasks(tasks, NOW).splitlines()
-    assert lines[0].startswith("[1] ○") and "[逾期]" in lines[0] and "Old" in lines[0]
-    assert lines[1].startswith("[2] ○") and "[紧急]" in lines[1] and "Soon" in lines[1]
-    assert lines[2].startswith("[3] ✓") and "Later" in lines[2]
+    assert lines[0].startswith("[col:c:Old] ○") and "[逾期]" in lines[0] and "Old" in lines[0]
+    assert lines[1].startswith("[col:c:Soon] ○") and "[紧急]" in lines[1] and "Soon" in lines[1]
+    assert lines[2].startswith("[col:c:Later] ✓") and "Later" in lines[2]
     assert "逾期" not in lines[2] and "紧急" not in lines[2]  # 已完成项不显示紧急/逾期
 
 

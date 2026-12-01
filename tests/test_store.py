@@ -5,7 +5,7 @@ from bbsync.store import Store, now_utc, parse_utc
 
 def test_memory_store_schema_version():
     s = Store(":memory:")
-    assert s.schema_version() == 7
+    assert s.schema_version() == 8
     s.close()
 
 
@@ -15,7 +15,7 @@ def test_file_store_persists_and_no_rebuild(tmp_path):
     s.establish_baseline("_c1", "columns", now_utc())
     s.close()
     s2 = Store(db)
-    assert s2.schema_version() == 7
+    assert s2.schema_version() == 8
     assert s2.baseline_established("_c1", "columns") is True
     s2.close()
 
@@ -54,7 +54,7 @@ def test_migration_from_v6_preserves_legacy_attachment(tmp_path):
         db.execute("INSERT INTO download VALUES (?, ?, ?, ?, ?, ?, ?)",
                    ("att:course:doc:slides", "course", str(source), "m", 1, "done", "now"))
     store = Store(path)
-    assert store.schema_version() == 7
+    assert store.schema_version() == 8
     assert store.get_download("att:course:doc:slides")["layout_root"] is None
     assert store.search_downloads("slides") == [str(source)]
     class Client:
@@ -65,7 +65,8 @@ def test_migration_from_v6_preserves_legacy_attachment(tmp_path):
             return [Attachment("slides", "slides.pdf")]
 
     course = Course("course", "CS", "CS", None, "Student", "Yes", "Classic")
-    layout = CourseLayout(root, [("slides", Path("lectures"))])
+    from bbsync.config import ContainsRule
+    layout = CourseLayout(root, [ContainsRule("slides", Path("lectures"))])
     result = mirror(Client(), store, course, tmp_path, now=now_utc(), layout=layout)
     assert (result.copied, result.archived, result.failed) == (1, 1, 0)
     assert store.search_downloads("slides") == [str(root / "lectures/slides.pdf")]

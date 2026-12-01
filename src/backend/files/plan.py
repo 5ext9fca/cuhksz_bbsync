@@ -16,8 +16,14 @@ class AttachmentSource:
 @dataclass(frozen=True)
 class RegisteredFile:
     path: Path | None
-    record: object
+    layout_root: str | None
+    rule_directory: str | None = None
     fresh: bool = True
+
+    @classmethod
+    def from_row(cls, path, row, fresh=True):
+        return cls(path, row["layout_root"] if row else None,
+                   row["rule_directory"] if row else None, fresh)
 
 
 @dataclass(frozen=True)
@@ -30,12 +36,14 @@ class Placement:
 
 
 def plan(source, registered, root, layout, explicit_dest=False):
-    index, rule, directory = target_directory(root, source.folder, source.filename, layout)
-    relocate = rule_relocated(registered.record, root, registered.path, directory,
+    target = target_directory(root, source.folder, source.filename, layout)
+    match, directory = target.match, target.path
+    rule = str(match.directory) if match else None
+    relocate = rule_relocated(registered, root, registered.path, directory,
                               source.folder, rule, explicit_dest)
     previous = registered.path
     usable = previous and registered.fresh and previous.is_file() and not previous.is_symlink()
     action = "download"
     if usable:
         action = "skip" if previous.parent == directory else "copy"
-    return Placement(directory, rule, index, relocate, action)
+    return Placement(directory, rule, match.index if match else None, relocate, action)

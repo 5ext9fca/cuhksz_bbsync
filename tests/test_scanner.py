@@ -9,7 +9,7 @@ DUE1 = "2026-06-30T15:59:00.000Z"
 
 def _course(cid, active=True):
     return Course(
-        id=cid, course_id=f"C{cid}", name="X", term_id="_t1",
+        id=cid, code=f"C{cid}", name="X", term_id="_t1",
         role="Student" if active else "Instructor",
         availability="Yes" if active else "No", ultra_status="Classic",
     )
@@ -167,21 +167,21 @@ def test_browse_snapshots_across_partial_scans(tmp_path):
     assert len(store.browse_roster()["items"]) == 2
 
     def items(view, parent="", month="2026-07"):
-        return store.browse_items(view, "c", parent, month)["items"]
+        return store.browse_items(view, "c", parent, month)
 
-    assert [i["id"] for i in items("contents")] == ["folder", "other"]
-    assert items("contents", "folder")[0]["id"] == "doc"
+    assert [i.id for i in items("contents")] == ["folder", "other"]
+    assert items("contents", "folder")[0].id == "doc"
     assert not items("contents", "other")
     assert not items("schedule", month="2026-06")
-    assert [(i["id"], i["done"]) for i in items("schedule")] == [("hw", True)]
+    assert [(i.id, i.done) for i in items("schedule")] == [("hw", True)]
     store.set_hidden("col:c:hw", True, NOW)
     assert not items("schedule")
     client.fail.add(("announcements", "c"))
     client.anns.clear()
     client.contents["c"] = [([], Content("doc", "讲义", "file"))]
     scan(client, store, UID, now=NOW)
-    assert items("announcements")[0]["body"] == body
-    assert [i["id"] for i in items("contents")] == ["doc"]
+    assert items("announcements")[0].body == body
+    assert [i.id for i in items("contents")] == ["doc"]
     assert not items("contents", "folder")
     client.fail.clear()
     scan(client, store, UID, now=NOW)
@@ -197,14 +197,13 @@ def test_status_failure_discards_columns_and_disabled_contents_stays_unscanned(m
         raise RuntimeError("status unavailable")
 
     monkeypatch.setattr(client, "get_column_status", unavailable)
-    trees = {}
     try:
-        result = scan(client, store, UID, now=NOW, include_contents=False, trees=trees)
+        result = scan(client, store, UID, now=NOW, include_contents=False)
         assert result.failures == ["Ccid/columns: RuntimeError"]
         assert store.known_entities("cid", "column") == {}
         assert not store.baseline_established("cid", "columns")
         assert store.baseline_established("cid", "announcements")
         assert not store.baseline_established("cid", "contents")
-        assert trees == {}
+        assert result.trees == {}
     finally:
         store.close()

@@ -15,10 +15,10 @@ def _seed(store, colid, name, status="None", score=None):
     known = store.known_entities(CID, "column")
     ch = diff_columns(
         known, [Column(colid, name, DUE)], {colid: ColumnStatus(status, score)},
-        cid=CID, scan_id=1, suppress=False,
+        cid=CID, suppress=False,
     )
     for c in ch:
-        store.apply_change(c, NOW)
+        store.apply_change(c, NOW, CID, 1)
 
 
 def test_actionable_includes_undone_excludes_graded():
@@ -34,14 +34,14 @@ def test_mark_done_then_undone_roundtrip():
     s = Store(":memory:")
     _seed(s, "_h1", "HW1", "None")
 
-    msg = run_mark_done(s, 1, done=True, now=NOW)
+    msg = run_mark_done(s, "col:_c1:_h1", done=True, now=NOW)
     assert "已完成" in msg
     acts = s.actionable_tasks()
     assert acts[0]["done"] is True
     assert s.outstanding_tasks() == []          # 不再计入未完成
     assert "✓" in format_tasks(acts, NOW)        # 仍显示(可被撤销)
 
-    msg2 = run_mark_done(s, 1, done=False, now=NOW)
+    msg2 = run_mark_done(s, "col:_c1:_h1", done=False, now=NOW)
     assert "未完成" in msg2
     assert s.actionable_tasks()[0]["done"] is False
     assert len(s.outstanding_tasks()) == 1       # 撤销后重新计入
@@ -71,7 +71,7 @@ def test_hidden_excludes_from_pending():
 def test_mark_done_out_of_range_raises():
     s = Store(":memory:")
     with pytest.raises(ValueError):
-        run_mark_done(s, 1, done=True, now=NOW)  # 列表为空
+        run_mark_done(s, "col:_c1:_h1", done=True, now=NOW)  # 列表为空
 
 
 @pytest.mark.parametrize("count", [1, 100])
@@ -133,4 +133,4 @@ def test_overdue_archive_is_atomic_and_retryable():
         assert store.archive_overdue(now, 1) == 0
         known = store.known_entities(CID, "column")
         assert len(known) == 8
-        assert {r["bb_id"] for r in known.values() if r["archived"]} == {"old", "hidden"}
+        assert {r[0] for r in db.execute("SELECT bb_id FROM seen_entity WHERE archived=1")} == {"old", "hidden"}

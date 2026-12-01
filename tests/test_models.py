@@ -4,7 +4,7 @@ from bbsync.models import Course
 def test_course_is_active():
     c = Course(
         id="_1_1",
-        course_id="MAT",
+        code="MAT",
         name="X",
         term_id="_t_1",
         role="Student",
@@ -14,7 +14,7 @@ def test_course_is_active():
     assert c.is_active is True
     c2 = Course(
         id="_2_1",
-        course_id="Y",
+        code="Y",
         name="Y",
         term_id="_t_1",
         role="Student",
@@ -24,7 +24,7 @@ def test_course_is_active():
     assert c2.is_active is False
     c3 = Course(
         id="_3_1",
-        course_id="Z",
+        code="Z",
         name="Z",
         term_id="_t_1",
         role="Instructor",

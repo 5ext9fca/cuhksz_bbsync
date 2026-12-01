@@ -1,6 +1,8 @@
 """Shared attachment placement for online and local files."""
 import re
+from dataclasses import dataclass
 from pathlib import Path
+from .config import LayoutMatch
 
 from .filenames import candidates, digest
 from .platform import is_windows
@@ -42,9 +44,16 @@ def blackboard_folder(root, ancestors):
     return root.joinpath(*map(_safe, ancestors))
 
 
+@dataclass(frozen=True)
+class TargetDirectory:
+    match: LayoutMatch | None
+    path: Path
+
+
 def target_directory(root, folder, filename, layout):
-    index, rule = layout.match_rule(filename) if layout else (None, None)
+    match = layout.match_rule(filename) if layout else None
+    rule = match.directory if match else None
     directory = root / rule if rule is not None else folder
     if not directory.resolve().is_relative_to(root.resolve()):
         raise ValueError(f"目录超出课程目录: {directory}")
-    return index, str(rule) if rule is not None else None, directory
+    return TargetDirectory(match, directory)

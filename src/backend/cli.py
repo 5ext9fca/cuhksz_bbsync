@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .auth import login as adfs_login
 from . import sync
+from .outcome import render_run
 from .logging_setup import redact
 from .bbclient import BbClient
 from .config import DEFAULT_CONFIG_TOML, AppPaths, load_config
@@ -64,12 +65,12 @@ def run_scan(client, store, notifier, **kwargs) -> str:
 
 
 def format_tasks(tasks: list[dict], now: str) -> str:
-    """带编号 + ○/✓ 的可操作作业清单。编号即 done/undone 的引用。"""
+    """带稳定任务键和完成标记的作业清单。"""
     if not tasks:
         return "没有需要跟踪的作业 🎉"
     now_dt = parse_utc(now)
     lines = []
-    for i, t in enumerate(tasks, 1):
+    for t in tasks:
         mark = "✓" if t.get("done") else "○"
         due = parse_utc(t["due_utc"])
         local = due + timedelta(hours=8)
@@ -80,20 +81,18 @@ def format_tasks(tasks: list[dict], now: str) -> str:
             tag = "[逾期] " if delta_h < 0 else ("[紧急] " if delta_h <= 24 else "")
         course = t.get("course") or t["course_id"]
         lines.append(
-            f"[{i}] {mark} {tag}{local.strftime('%m-%d %H:%M')}  {t['name']}  ({course})"
+            f"[{t['entity_key']}] {mark} {tag}{local.strftime('%m-%d %H:%M')}  {t['name']}  ({course})"
         )
     return "\n".join(lines)
 
 
-def run_mark_done(store, n: int, done: bool, now: str) -> str:
-    """把 `bbsync tasks` 列表中第 n 项(1 起)标记为 完成/未完成。"""
-    tasks = store.actionable_tasks()
-    if n < 1 or n > len(tasks):
-        raise ValueError(f"任务编号 {n} 超出范围（当前共 {len(tasks)} 项），先运行 bbsync tasks 查看")
-    t = tasks[n - 1]
+def run_mark_done(store, key: str, done: bool, now: str) -> str:
+    t = next((task for task in store.actionable_tasks() if task["entity_key"] == key), None)
+    if t is None:
+        raise ValueError(f"找不到可操作任务 {key}，请运行 bbsync tasks 查看")
     store.mark_manual_done(t["entity_key"], done, now)
     state = "已完成 ✓" if done else "未完成 ○"
-    return f"已将 [{n}] {t['name']}（{t['course_id']}）标记为{state}"
+    return f"已将 [{key}] {t['name']}（{t['course_id']}）标记为{state}"
 
 
 def format_pending(items: list[dict]) -> str:
@@ -183,10 +182,14 @@ def cmd_whoami(_args) -> int:
     return 0
 
 
+def exit_code(result):
+    return {"ok": 0, "partial": 3, "failed": 1}[result.state]
+
+
 def cmd_scan(_args) -> int:
     result = sync.run_online(AppPaths(), "scan")
-    print(result.render())
-    return result.exit_code
+    print(render_run(result))
+    return exit_code(result)
 
 
 def cmd_config(_args) -> int:
@@ -197,8 +200,8 @@ def cmd_config(_args) -> int:
         print(f"已生成默认配置：{paths.config_path}")
     cfg = load_config(paths.config_path)
     print(f"配置文件：{paths.config_path}")
-    print(f"  include(白名单)={cfg.include}  exclude(黑名单)={cfg.exclude}")
-    print(f"  归档逾期周数={cfg.archive_overdue_weeks}  下载目录={cfg.download_dest}  端口={cfg.dashboard_port}")
+    print(f"  include(白名单)={cfg.scan.include}  exclude(黑名单)={cfg.scan.exclude}")
+    print(f"  归档逾期周数={cfg.scan.archive_overdue_weeks}  下载目录={cfg.download.dest}  端口={cfg.dashboard.port}")
     return 0
 
 
@@ -245,8 +248,8 @@ def cmd_courses(_args) -> int:
 
 def cmd_download(args) -> int:
     result = sync.run_online(AppPaths(), "pull", ref=args.ref, dest=args.dest)
-    print(result.render())
-    return result.exit_code
+    print(render_run(result))
+    return exit_code(result)
 
 
 def cmd_dashboard(args) -> int:
@@ -285,20 +288,20 @@ def cmd_pending(_args) -> int:
 
 def cmd_done(args) -> int:
     with _local_store(AppPaths()) as store:
-        print(run_mark_done(store, args.n, done=True, now=now_utc()))
+        print(run_mark_done(store, args.key, done=True, now=now_utc()))
     return 0
 
 
 def cmd_undone(args) -> int:
     with _local_store(AppPaths()) as store:
-        print(run_mark_done(store, args.n, done=False, now=now_utc()))
+        print(run_mark_done(store, args.key, done=False, now=now_utc()))
     return 0
 
 
 def cmd_sync(_args):
     result = sync.run_online(AppPaths(), "sync")
-    print(result.render())
-    return result.exit_code
+    print(render_run(result))
+    return exit_code(result)
 
 
 def cmd_daemon(args):
@@ -337,13 +340,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_setup.set_defaults(fn=cmd_setup)
     sub.add_parser("whoami", help="登录并打印身份与课程数").set_defaults(fn=cmd_whoami)
     sub.add_parser("scan", help="扫描 BB，检测新作业/改期/公告/出分并通知").set_defaults(fn=cmd_scan)
-    sub.add_parser("tasks", help="列出可跟踪作业(编号 + ○/✓)").set_defaults(fn=cmd_tasks)
+    sub.add_parser("tasks", help="列出可跟踪作业(任务键 + ○/✓)").set_defaults(fn=cmd_tasks)
     sub.add_parser("pending", help="查看已提交但未出分的作业").set_defaults(fn=cmd_pending)
-    p_done = sub.add_parser("done", help="把 tasks 列表第 N 项标记为已完成")
-    p_done.add_argument("n", type=int, help="bbsync tasks 中的编号")
+    p_done = sub.add_parser("done", help="按任务键标记为已完成")
+    p_done.add_argument("key", help="bbsync tasks 显示的任务键")
     p_done.set_defaults(fn=cmd_done)
-    p_undone = sub.add_parser("undone", help="把 tasks 列表第 N 项改回未完成")
-    p_undone.add_argument("n", type=int, help="bbsync tasks 中的编号")
+    p_undone = sub.add_parser("undone", help="按任务键改回未完成")
+    p_undone.add_argument("key", help="bbsync tasks 显示的任务键")
     p_undone.set_defaults(fn=cmd_undone)
     p_dash = sub.add_parser("dashboard", help="启动本地任务清单网页(浏览器查看/勾选)")
     p_dash.add_argument("--port", type=int, help="端口(默认 8765)")

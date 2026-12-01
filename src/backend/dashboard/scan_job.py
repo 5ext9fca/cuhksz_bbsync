@@ -6,11 +6,20 @@ import tempfile
 import threading
 import time
 import uuid
+from typing import TypedDict
 
 from ..logging_setup import redact
 
 
-def scan_status(state="idle", job_id=None, started_at=None, finished_at=None, message=""):
+class JobStatus(TypedDict):
+    id: str | None
+    state: str
+    started_at: str | None
+    finished_at: str | None
+    message: str
+
+
+def scan_status(state="idle", job_id=None, started_at=None, finished_at=None, message="") -> JobStatus:
     return dict(id=job_id, state=state, started_at=started_at, finished_at=finished_at, message=message)
 
 

@@ -18,7 +18,7 @@ def test_local_layout_cli(tmp_path, monkeypatch, capsys):
     (tmp_path / "courses").mkdir()
     config = tmp_path / "courses/CS.toml"
     config.write_text(f"root = '{root}'\n[[rules]]\nfilename_regex='Lab(?P<n>[0-9]+)'\ndirectory='labs/{'{n}'}'\n")
-    db = tmp_path / "state.db"
+    db = tmp_path / "state-v2.db"
     for index in (1, 2):
         old = root / str(index) / "Lab1.pdf"
         old.parent.mkdir(parents=True)
@@ -55,7 +55,7 @@ def test_missing_and_legacy_are_reported(tmp_path, monkeypatch, capsys):
     (tmp_path / "courses/CS.toml").write_text("[[rules]]\nfilename_contains='lab'\ndirectory='labs'")
     old = tmp_path / "lab.pdf"
     old.touch()
-    with closing(Store(tmp_path / "state.db")) as store:
+    with closing(Store(tmp_path / "state-v2.db")) as store:
         for source in (old, tmp_path / "missing"):
             store.record_download(source.name, "CS", str(source), "m", 0, "t")
     assert cli.main(["files", "apply"]) == 1
@@ -75,7 +75,7 @@ def test_resume_interrupted_archive(tmp_path, monkeypatch, online):
     root.mkdir()
     old = root / "lab.pdf"
     old.write_bytes(b"original")
-    with closing(Store(tmp_path / "state.db")) as store:
+    with closing(Store(tmp_path / "state-v2.db")) as store:
         store.record_download("key", "cid", str(old), "remote", 8, "t", layout_root=str(root))
         store.remember_origin("key", "CS", old.name, [])
     def interrupted(*_):
@@ -87,7 +87,7 @@ def test_resume_interrupted_archive(tmp_path, monkeypatch, online):
     new_root = tmp_path / "new"
     (tmp_path / "courses/CS.toml").write_text(f"root='{new_root}'")
     if online:
-        with closing(Store(tmp_path / "state.db")) as store:
+        with closing(Store(tmp_path / "state-v2.db")) as store:
             result = mirror(None, store, SimpleNamespace(id="cid", course_id="CS"), new_root,
                             now="later", contents=[])
             assert result.archived == 1 and result.failed == 0
@@ -124,7 +124,7 @@ def test_persisted_online_failure_and_interrupted_run(tmp_path, monkeypatch):
 def test_preview_preserves_profile_and_queue(tmp_path, monkeypatch):
     import sqlite3
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
-    db = tmp_path / "state.db"
+    db = tmp_path / "state-v2.db"
     local = tmp_path / "original.pdf"
     local.write_bytes(b"original")
     with closing(Store(db)) as store:

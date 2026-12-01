@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import json
-from ..models import ColumnStatus
+from dataclasses import dataclass
+from .snapshots import decode
 from bs4 import BeautifulSoup
 
 
@@ -14,11 +14,46 @@ def _announcement_text(body: str) -> str:
     return soup.get_text().strip()
 
 
+@dataclass(frozen=True)
+class CalendarItem:
+    id: str
+    course: str
+    name: str
+    due: str
+    done: bool
+    content_id: str | None
+    score_possible: float | None
+    course_code: str | None
+
+
+@dataclass(frozen=True)
+class AnnouncementItem:
+    id: str
+    course: str
+    title: str
+    created: str
+    body: str
+
+
+@dataclass(frozen=True)
+class DirectoryItem:
+    id: str
+    course: str
+    title: str
+    handler: str | None
+    modified: str | None
+    parent: str | None
+    folder: bool
+    position: int
+
+
 class BrowseQueries:
     def browse_roster(self):
-        row = self._conn.execute("SELECT value FROM meta WHERE key='course_roster'").fetchone()
+        row = self._conn.execute("SELECT value FROM meta WHERE key='latest_scope'").fetchone()
         if row:
-            return {"items": json.loads(row[0]), "synced": True}
+            items = self._conn.execute("SELECT d.* FROM course_directory d JOIN scan_scope s "
+                                       "ON s.course_id=d.id WHERE scan_id=? ORDER BY s.rowid", (row[0],))
+            return {"items": [dict(r) for r in items], "synced": True}
         legacy = self._conn.execute("SELECT DISTINCT course_id FROM seen_entity ORDER BY course_id")
         return {"items": [{"id": r[0], "name": r[0], "code": r[0]} for r in legacy], "synced": False}
 
@@ -42,15 +77,23 @@ class BrowseQueries:
         for r in rows:
             if r["course_id"] not in names:
                 continue
-            data = json.loads(r["payload_json"])
-            if view == "contents" and (r["scan_id"] is None or (data.get("parent") or "") != parent):
-                continue
-            if view == "announcements":
-                data["body"] = _announcement_text(data.get("body") or "")
-            if view == "schedule":
-                data.update(due=r["due_utc"], done=bool(r["manual_done"] or
-                            ColumnStatus(r["grade_status"] or "None", r["grade_score"]).is_done))
-            items.append(dict(data, id=r["bb_id"], course=names[r["course_id"]]))
+            fact = decode(r)
+            label = names[r["course_id"]]
+            if view == "contents":
+                content = fact.content
+                if r["scan_id"] is None or (content.parent_id or "") != parent:
+                    continue
+                items.append(DirectoryItem(content.id, label, content.title, content.handler,
+                                           content.modified, content.parent_id, content.has_children,
+                                           fact.position))
+            elif view == "announcements":
+                items.append(AnnouncementItem(fact.id, label, fact.title, fact.created,
+                                              _announcement_text(fact.body)))
+            else:
+                col = fact.column
+                items.append(CalendarItem(col.id, label, col.name, col.due_utc,
+                                          bool(r["manual_done"] or fact.grade.is_done),
+                                          col.content_id, col.score_possible, fact.course_code))
         key = {"contents": "position", "announcements": "created", "schedule": "due"}[view]
-        items.sort(key=lambda i: i[key], reverse=view == "announcements")
-        return {"items": items}
+        items.sort(key=lambda item: getattr(item, key), reverse=view == "announcements")
+        return items

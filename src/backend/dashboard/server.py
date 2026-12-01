@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import socket
 import uuid
+from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import parse_qs, urlsplit
@@ -37,8 +38,9 @@ class DashboardState:
         try:
             if view == "courses":
                 return store.browse_roster()
-            return store.browse_items(view, *(query.get(k, [""])[0]
+            items = store.browse_items(view, *(query.get(k, [""])[0]
                                               for k in ("course", "parent", "month")))
+            return {"items": [asdict(item) for item in items]}
         finally:
             store.close()
 
@@ -52,10 +54,16 @@ class DashboardState:
     def online_report(self, store):
         return recovery.online_report(store, self._paths)
 
+    def latest_run(self):
+        store = self._sf()
+        try:
+            return self.online_report(store)
+        finally:
+            store.close()
+
     def tasks_payload(self) -> dict:
         from ..summary import format_session_summary
 
-        scan_status = self.scan_status()
         store = self._sf()
         try:
             tasks = store.actionable_tasks()
@@ -66,11 +74,9 @@ class DashboardState:
                 "pending": store.submitted_ungraded(),  # 已提交待批改
                 "hidden": store.hidden_tasks(),          # 已删除(回收站)
                 "last_scan": last,
-                "online_report": self.online_report(store),
                 "summary": format_session_summary(
                     [task for task in tasks if not task["done"]], last, len(store.grading_backlog(now)), now,
                 ),
-                "scan": scan_status,
             }
         finally:
             store.close()
@@ -78,6 +84,8 @@ class DashboardState:
     def set_done(self, entity_key: str, done: bool) -> dict:
         store = self._sf()
         try:
+            if not store.task_exists(entity_key):
+                raise KeyError(entity_key)
             store.mark_manual_done(entity_key, done, self._now())
             return {"ok": True}
         finally:
@@ -86,6 +94,8 @@ class DashboardState:
     def set_hidden(self, entity_key: str, hidden: bool) -> dict:
         store = self._sf()
         try:
+            if not store.task_exists(entity_key):
+                raise KeyError(entity_key)
             store.set_hidden(entity_key, hidden, self._now())
             return {"ok": True}
         finally:
@@ -144,22 +154,36 @@ def make_handler(state: DashboardState):
                 self._json(self.server.instance_id)
             elif self.path == "/api/downloads":
                 self._json(state.downloads_payload())
+            elif self.path == "/api/runs/latest":
+                self._json(state.latest_run())
+            elif self.path == "/api/scan":
+                self._json(state.scan_status())
             elif self.path == "/api/tasks":
                 self._json(state.tasks_payload())
             else:
                 self._send(404, b"not found", "text/plain")
 
         def do_POST(self):
-            length = int(self.headers.get("Content-Length", 0) or 0)
-            raw = self.rfile.read(length) if length else b"{}"
-            try:
-                body = json.loads(raw or b"{}")
-            except ValueError:
-                body = {}
-            if self.path == "/api/done":
-                self._json(state.set_done(body.get("entity_key"), bool(body.get("done"))))
-            elif self.path == "/api/hide":
-                self._json(state.set_hidden(body.get("entity_key"), bool(body.get("hidden"))))
+            if self.path in ("/api/done", "/api/hide"):
+                field = "done" if self.path == "/api/done" else "hidden"
+                try:
+                    length = int(self.headers.get("Content-Length", 0))
+                    if length <= 0:
+                        raise ValueError
+                    body = json.loads(self.rfile.read(length))
+                    if not isinstance(body, dict) or type(body.get(field)) is not bool:
+                        raise ValueError
+                    key = body.get("entity_key")
+                    if not isinstance(key, str) or not key:
+                        raise ValueError
+                except (ValueError, UnicodeError):
+                    self._json({"error": "无效的任务参数"}, 400)
+                    return
+                write = state.set_done if field == "done" else state.set_hidden
+                try:
+                    self._json(write(key, body[field]))
+                except KeyError:
+                    self._json({"error": "任务不存在"}, 404)
             elif self.path == "/api/scan":
                 self._json(state.trigger_scan())
             else:

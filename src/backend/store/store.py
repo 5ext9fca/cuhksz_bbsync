@@ -6,24 +6,35 @@ from pathlib import Path
 
 from .browse import BrowseQueries
 from .tasks import TaskStore
-from .scans import ScanStore
+from .scans import NotificationStore, ScanStore
 from .reports import RunReports
 from .attachments import AttachmentStore
 from .common import _add_seconds, parse_utc
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 _SCHEMA = Path(__file__).parent / "schema.sql"
 
 
-class Store(BrowseQueries, TaskStore, ScanStore, RunReports, AttachmentStore):
+class Store(BrowseQueries, TaskStore, RunReports, AttachmentStore):
     def __init__(self, path: str | Path = ":memory:"):
         # isolation_level=None → 自动提交模式，便于显式 BEGIN IMMEDIATE 控制原子性
         self._conn = sqlite3.connect(str(path), isolation_level=None)
         self._conn.row_factory = sqlite3.Row
+        self.scans = ScanStore(self._conn, self._transaction)
+        self.notifications = NotificationStore(self._conn)
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._init_schema()
+
+    def __getattr__(self, name):
+        # Existing Python clients can still access the original repository methods.
+        if name.startswith("_") or "scans" not in self.__dict__:
+            raise AttributeError(name)
+        for repository in (self.scans, self.notifications):
+            if hasattr(type(repository), name):
+                return getattr(repository, name)
+        raise AttributeError(name)
 
     @classmethod
     def preview(cls, path):

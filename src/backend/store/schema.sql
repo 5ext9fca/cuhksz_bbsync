@@ -127,11 +127,28 @@ CREATE TABLE IF NOT EXISTS scan_issue (
     PRIMARY KEY(scan_id, course_id, dimension)
 );
 
-CREATE TABLE IF NOT EXISTS mirror_status (
-    course_id TEXT PRIMARY KEY,
-    course_code TEXT NOT NULL,
-    attempt INTEGER NOT NULL,
-    last_success TEXT,
-    message TEXT NOT NULL,
-    failed INTEGER NOT NULL
+CREATE TABLE IF NOT EXISTS online_run (
+    run_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL,
+    started_at TEXT NOT NULL, finished_at TEXT, message TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS run_scan (
+    run_id INTEGER PRIMARY KEY REFERENCES online_run(run_id),
+    scan_id INTEGER UNIQUE NOT NULL REFERENCES scan_run(id)
+);
+
+CREATE TABLE IF NOT EXISTS course_mirror (
+    run_id INTEGER REFERENCES online_run(run_id), course_id TEXT NOT NULL,
+    course_code TEXT NOT NULL, downloaded INTEGER, copied INTEGER, archived INTEGER,
+    skipped INTEGER, failed INTEGER, errors TEXT, message TEXT, last_success TEXT,
+    PRIMARY KEY(run_id, course_id)
+);
+
+CREATE TABLE IF NOT EXISTS course_directory (
+    id TEXT PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scan_scope (
+    scan_id INTEGER REFERENCES scan_run(id), course_id TEXT REFERENCES course_directory(id),
+    PRIMARY KEY(scan_id, course_id)
 );

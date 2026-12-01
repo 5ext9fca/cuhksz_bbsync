@@ -113,6 +113,11 @@ const context = vm.createContext({
   matchMedia: () => ({ matches: false, addEventListener() {} }),
   fetch: (url, options = {}) => {
     requests.push({ url, ...options });
+    if (url === '/api/runs/latest') return Promise.resolve({ok:true, json:async () => null});
+    if (url === '/api/scan' && options.method !== 'POST')
+      return fetchImpl('/api/tasks', options).then(response => ({
+        ...response, json:async () => (await response.json()).scan
+      }));
     return fetchImpl(url, options);
   },
   setTimeout: (callback, delay) => {
@@ -419,7 +424,7 @@ async function main() {
     if (flow === 'old_get_after_post') {
       let resolveGet;
       const normalFetch = fetchImpl;
-      fetchImpl = (url, options) => url === '/api/tasks'
+      fetchImpl = (url, options) => url === '/api/tasks' && !resolveGet
         ? new Promise(resolve => { resolveGet = resolve; }) : normalFetch(url, options);
       const oldGet = run('load()');
       await run('scanController.start()');

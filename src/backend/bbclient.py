@@ -5,7 +5,7 @@ from dataclasses import replace
 from urllib.parse import urljoin
 
 from .errors import SessionRefreshError, TransportError
-from .models import Announcement, Attachment, Column, ColumnStatus, Content, Course, Me
+from .models import Announcement, Attachment, Column, ColumnStatus, Content, ContentNode, Course, Me
 from .transport import Transport
 
 BB = "https://bb.cuhk.edu.cn"
@@ -71,9 +71,27 @@ class BbClient:
             path = nxt if nxt.startswith("http") else urljoin(BB, nxt)
         return results
 
+    @staticmethod
+    def verify_identity(t) -> Me | None:
+        response = t.request("GET", f"{BB}{API}/users/me", headers={"Accept": "application/json"})
+        if response.status == 401:
+            return None
+        if response.status != 200:
+            raise TransportError(f"Blackboard 会话验证失败：HTTP {response.status}")
+        identity = response.json()
+        if not isinstance(identity, dict) or not identity.get("id"):
+            raise TransportError("Blackboard 会话验证返回了无效的用户信息，请稍后重试")
+        return BbClient._parse_me(identity)
+
     def get_me(self) -> Me:
-        j = self._verified_identity or self._get_json(f"{API}/users/me")
-        self._verified_identity = None
+        if self._verified_identity is not None:
+            identity = self._verified_identity
+            self._verified_identity = None
+            return identity
+        return self._parse_me(self._get_json(f"{API}/users/me"))
+
+    @staticmethod
+    def _parse_me(j) -> Me:
         return Me(
             id=j["id"],
             user_name=j.get("userName", ""),
@@ -135,7 +153,7 @@ class BbClient:
         )
         return [self._to_content(c) for c in rows]
 
-    def walk_contents(self, cid: str, max_depth: int = 12) -> Iterator[tuple[list[str], Content]]:
+    def walk_contents(self, cid: str, max_depth: int = 12) -> Iterator[ContentNode]:
         """递归整棵内容树，产出 (祖先文件夹标题列表, Content)。带深度/环守卫。"""
         seen: set[str] = set()
 
@@ -146,7 +164,7 @@ class BbClient:
                 if c.id in seen:
                     continue
                 seen.add(c.id)
-                yield ancestors, replace(c, parent_id=parent_id)
+                yield ContentNode(ancestors, replace(c, parent_id=parent_id))
                 if c.has_children:
                     children = self.list_content_children(cid, c.id)
                     yield from rec(children, ancestors + [c.title], depth + 1, c.id)
@@ -191,7 +209,7 @@ class BbClient:
             out.append(
                 Course(
                     id=c.get("id") or it.get("courseId"),
-                    course_id=c.get("courseId") or "",
+                    code=c.get("courseId") or "",
                     name=c.get("name") or "",
                     term_id=c.get("termId"),
                     role=it.get("courseRoleId") or "",

@@ -3,6 +3,7 @@ import threading
 import time
 from contextlib import ExitStack
 
+from .outcome import render_run
 from .config import load_config
 from .dashboard import discover_or_start
 from .locking import Busy, lock
@@ -19,7 +20,7 @@ def run_daemon(paths, sync=None):
         while True:
             try:
                 config = load_config(paths.config_path)
-                interval = config.interval_minutes
+                interval = config.daemon.interval_minutes
                 if not dashboard_started:
                     server = None
                     try:
@@ -41,7 +42,7 @@ def run_daemon(paths, sync=None):
                         print(url, flush=True)
                 if sync is None:
                     result = run_online(paths, "daemon")
-                    summary, failed = result.render(), result.exit_code
+                    summary, failed = render_run(result), result.state != "ok"
                 else:
                     with lock(paths, "work"):
                         summary, failed = sync()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from pathlib import Path
 
 
 ACTIVE_TRANSFERS = ("waiting", "downloading", "copying")
@@ -130,3 +131,35 @@ class AttachmentStore:
                     "INSERT INTO pending_archive(att_key, root, current_path, source, destination, identity) "
                     "VALUES(?, ?, ?, ?, ?, ?)", (att_key, layout_root, local_path, *archive),
                 )
+
+
+class AttachmentPaths:
+    def __init__(self, connection):
+        self._conn = connection
+
+    def tracked_paths(self):
+        return self._conn.execute("SELECT att_key, local_path FROM download ORDER BY att_key").fetchall()
+
+    def archive_reservations(self):
+        if not self._conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_archive'").fetchone():
+            return set(), set()
+        keys, paths = set(), set()
+        for key, current, source, destination in self._conn.execute(
+            "SELECT att_key,current_path,source,destination FROM pending_archive"
+        ):
+            keys.add(key)
+            paths.update(map(Path, (current, source, destination)))
+        return keys, paths
+
+    def verify_mapping(self, key, old, new):
+        if self._conn.execute("SELECT 1 FROM download WHERE local_path IN (?, ?) AND att_key IS NOT ?",
+                      (str(old), str(new), key)).fetchone():
+            raise ValueError(f"映射已变化：{old}")
+        if key:
+            row = self._conn.execute("SELECT local_path FROM download WHERE att_key=?", (key,)).fetchone()
+            if not row or row[0] not in (str(old), str(new)):
+                raise ValueError(f"映射已变化：{old}")
+
+    def update_mapping(self, key, new):
+        with self._conn:
+            self._conn.execute("UPDATE download SET local_path=? WHERE att_key=?", (str(new), key))

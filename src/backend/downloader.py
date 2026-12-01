@@ -9,7 +9,7 @@ import time
 from .files.result import MirrorResult
 from pathlib import Path
 
-from .files.execute import prepare_transfer, execute
+from .files.execute import AttachmentOrigin, prepare_transfer, execute
 from .files.plan import AttachmentSource, RegisteredFile, plan
 from .archive import resume_archive
 from .placement import blackboard_folder, course_base
@@ -19,7 +19,8 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
     res = MirrorResult()
     base = course_base(course, dest, layout, explicit_dest)
     if layout:
-        for _, relative in layout.rules:
+        for rule in layout.rules:
+            relative = rule.directory
             if not (base / relative).resolve().is_relative_to(base.resolve()):
                 raise ValueError(f"directory 超出课程目录: {relative}")
     root = base
@@ -61,7 +62,7 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
             try:
                 fresh = not store.need_download(att_key, content.modified, None)
                 placement = plan(AttachmentSource(att_key, att.file_name, folder),
-                                 RegisteredFile(previous, existing, fresh), base, layout, explicit_dest)
+                                 RegisteredFile.from_row(previous, existing, fresh), base, layout, explicit_dest)
                 if placement.action == "skip":
                     if (existing["layout_root"], existing["rule_directory"]) != (layout_root, placement.rule):
                         store.remember_layout(att_key, layout_root, placement.rule)
@@ -73,8 +74,9 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
                 transfer = prepare_transfer(store, placement, key=att_key, course_id=course.id,
                                             filename=att.file_name, modified=content.modified,
                                             previous=previous, root=root, layout_root=layout_root,
-                                            origin=(course.course_id or course.id, att.file_name, ancestors))
-                copied = placement.action == "copy" and (not placement.relocate or transfer.archive is not None)
+                                            origin=AttachmentOrigin(course.course_id or course.id,
+                                                                    att.file_name, ancestors))
+                copied = transfer.action == "copy"
                 item = store.enqueue_download(course.course_id or course.id, att.file_name)
                 pending.append((item, att, transfer, copied))
             except Exception as exc:
@@ -95,8 +97,9 @@ def mirror(client, store, course, dest, *, now, layout=None, explicit_dest=False
                 def download(staged):
                     client.download_attachment(course.id, content.id, att.id, str(staged), progress=progress)
 
-                size = execute(store, transfer, now, res, None if copied else download)
-                store.complete_transfer(item, size, copied)
+                completed = execute(store, transfer, now, download)
+                res.record(completed)
+                store.complete_transfer(item, completed.size, copied)
             except Exception as e:  # noqa: BLE001
                 store.fail_transfer(item, type(e).__name__)
                 res.failed += 1

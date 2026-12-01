@@ -11,18 +11,31 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from .diff import diff_announcements, diff_columns, diff_contents
-from .models import Course
+from .models import Course, CourseRef
 from .store import now_utc
 
 
 @dataclass
+class DimensionResult:
+    course: CourseRef
+    dimension: str
+    state: str
+    error: str | None = None
+
+
+@dataclass
 class ScanResult:
+    trees: dict[str, list] = field(default_factory=dict)
     sent: int = 0
     archived: int = 0
     outstanding: int = 0
     new_events: int = 0
     courses_scanned: int = 0
-    failures: list[str] = field(default_factory=list)
+    dimensions: list[DimensionResult] = field(default_factory=list)
+
+    @property
+    def failures(self) -> list[str]:
+        return [item.error for item in self.dimensions if item.error is not None]
 
 
 @dataclass
@@ -64,7 +77,7 @@ def scan(
     *,
     now: str,
     roster=None,
-    trees=None,
+    run_id=None,
     current_terms: set[str] | None = None,
     course_filter: Callable[[Course], bool] | None = None,
     include_contents: bool = True,
@@ -73,11 +86,12 @@ def scan(
     finished_at_fn: Callable[[], str] | None = None,
 ) -> ScanResult:
     completion_time = finished_at_fn or now_utc
-    scan_id = store.start_scan(now)
+    scan_id = store.start_scan(now, run_id)
     res = ScanResult()
 
     try:
         courses = [c for c in (roster() if roster else client.list_courses(uid)) if c.is_active]
+        store.register_courses(courses)
         if current_terms is not None:
             courses = [c for c in courses if c.term_id in current_terms]
         if course_filter is not None:
@@ -96,17 +110,21 @@ def scan(
             bundles = [_fetch(c) for c in courses]
 
         # ---- 阶段二：串行 diff + 写库(保证不变量) ----
-        store.save_roster(courses)
+        store.save_roster(courses, scan_id)
         for b in bundles:
             for dimension, data in (("columns", b.columns), ("announcements", b.announcements),
                                     ("contents", b.contents)):
                 if isinstance(data, _Failed):
                     store.record_issue(scan_id, b.course.id, dimension, data.message)
-                    res.failures.append(data.message)
+                    result = DimensionResult(b.course.ref, dimension, "failed", data.message)
                 elif data is not None:
-                    if dimension == "contents" and trees is not None:
-                        trees[b.course.id] = data
+                    if dimension == "contents":
+                        res.trees[b.course.id] = data
                     res.new_events += _apply(store, b.course, dimension, data, scan_id, now)
+                    result = DimensionResult(b.course.ref, dimension, "success")
+                else:
+                    result = DimensionResult(b.course.ref, dimension, "disabled")
+                res.dimensions.append(result)
 
         store.finish_scan(scan_id, "partial" if res.failures else "ok", completion_time())
     except BaseException:
@@ -119,10 +137,10 @@ def _apply(store, course, dimension, data, scan_id, now):
     cid = course.id
     kind = {"columns": "column", "announcements": "announcement", "contents": "content"}[dimension]
     known = store.known_entities(cid, kind)
-    options = dict(cid=cid, scan_id=scan_id, suppress=not store.baseline_established(cid, dimension))
+    options = dict(cid=cid, suppress=not store.baseline_established(cid, dimension))
     if dimension == "columns":
         columns, statuses = data
-        changes = diff_columns(known, columns, statuses, course_code=course.name or course.course_id,
+        changes = diff_columns(known, columns, statuses, course_code=course.course_id,
                                **options)
     elif dimension == "announcements":
         changes = diff_announcements(known, data, **options)

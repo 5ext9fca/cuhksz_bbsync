@@ -11,6 +11,7 @@ from pathlib import Path
 from .auth import login as adfs_login
 from .errors import AuthCircuitOpenError, CredentialError
 from .secrets import Credentials
+from .models import Me
 
 
 def save_session(transport, path) -> None:
@@ -46,12 +47,14 @@ def ensure_session(
     session_path,
     *,
     now: str,
-    verify: Callable[[object], bool],
-) -> None:
+    verify: Callable[[object], Me | None],
+) -> Me | None:
     """确保 transport 持有有效 BB 会话。优先复用缓存；失效则查熔断后重登并缓存。"""
     # 只有明确的未认证响应才需要重登；断网或服务异常不能证明缓存失效。
-    if load_session(transport, session_path) and verify(transport):
-        return
+    if load_session(transport, session_path):
+        identity = verify(transport)
+        if identity:
+            return identity
     refresh_session(transport, store, creds, session_path, now)
 
 

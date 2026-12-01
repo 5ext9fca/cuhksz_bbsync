@@ -14,7 +14,7 @@ UID = "fictional_user"
 
 def course(cid="fictional_course"):
     return Course(
-        id=cid, course_id="DEMO101", name="示例课程", term_id="fictional_term",
+        id=cid, code="DEMO101", name="示例课程", term_id="fictional_term",
         role="Student", availability="Yes", ultra_status="Classic",
     )
 
@@ -102,9 +102,7 @@ def test_scan_completion_clock_does_not_retime_events_or_snapshots(store):
     )
     assert result.new_events == 1
     assert store.claim_pending_events(FINISHED)[0]["created_at"] == STARTED
-    assert next(iter(store.known_entities("fictional_course", "column").values()))[
-        "created_at"
-    ] == STARTED
+    assert store._conn.execute("SELECT created_at FROM seen_entity").fetchone()[0] == STARTED
     assert store._conn.execute(
         "SELECT established_at FROM course_baseline WHERE dimension='announcements'"
     ).fetchone()["established_at"] == STARTED
@@ -188,10 +186,10 @@ def test_last_scan_is_absent_when_only_failed_or_running_attempts_exist(store):
 
 
 def test_report_distinguishes_empty_success_and_stale_failure(store):
-    store.begin_online("scan", PREVIOUS)
-    scanner.scan(FixtureClient(), store, UID, now=PREVIOUS, finished_at_fn=lambda: PREVIOUS)
+    first = store.begin_online("scan", PREVIOUS)
+    scanner.scan(FixtureClient(), store, UID, now=PREVIOUS, run_id=first["run_id"], finished_at_fn=lambda: PREVIOUS)
     report = store.begin_online("sync", STARTED)
-    scanner.scan(FixtureClient(failure="columns"), store, UID, now=STARTED,
+    scanner.scan(FixtureClient(failure="columns"), store, UID, now=STARTED, run_id=report["run_id"],
                  finished_at_fn=lambda: FINISHED)
     store.save_online(dict(report, state="partial", finished_at=FINISHED))
     dimensions = {r["dimension"]: r for r in store.online_report()["dimensions"]}
@@ -228,9 +226,9 @@ def test_partial_dimension_cli_exit_code(tmp_path, monkeypatch, kind, expected):
     monkeypatch.setattr(sync, "load_credentials", lambda: None)
     monkeypatch.setattr(sync, "authenticated_client", lambda *_: client)
     assert cli.main([kind]) == expected
-    with sqlite3.connect(tmp_path / "state.db") as db:
-        import json
-        report = json.loads(db.execute("SELECT value FROM meta WHERE key='online_report'").fetchone()[0])
+    with sqlite3.connect(tmp_path / "state-v2.db") as db:
+        db.row_factory = sqlite3.Row
+        report = db.execute("SELECT * FROM online_run").fetchone()
         assert (report["kind"], report["state"]) == (kind, "partial")
 
 
@@ -249,7 +247,7 @@ def test_configured_course_excluded_from_scan_is_mirrored(tmp_path, monkeypatch)
     client.get_me = lambda: SimpleNamespace(id=UID)
     monkeypatch.setattr(sync, "load_credentials", lambda: None)
     monkeypatch.setattr(sync, "authenticated_client", lambda *_: client)
-    assert sync.run_online(paths, "sync").exit_code == 0
+    assert sync.run_online(paths, "sync").state == "ok"
     from contextlib import closing
     with closing(Store(paths.db_path)) as store:
         assert store.browse_roster()["items"] == []
@@ -279,7 +277,7 @@ def test_sync_reuses_only_complete_trees(tmp_path, monkeypatch, interrupted):
     monkeypatch.setattr(sync, "authenticated_client", lambda *_: client)
     monkeypatch.setattr(sync, "load_credentials", lambda: None)
     result = sync.run_online(paths, "sync")
-    assert result.exit_code == (3 if interrupted else 0)
+    assert result.state == ("partial" if interrupted else "ok")
     assert client.walk_contents.call_count == (2 if interrupted else 1)
     client.get_me.assert_called_once()
     client.list_courses.assert_called_once()

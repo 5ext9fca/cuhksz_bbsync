@@ -4,10 +4,17 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
-from ..archive import finish_archive, prepare_archive
+from ..archive import ArchiveAction, finish_archive, prepare_archive
 from ..filenames import digest
 from ..placement import available_target
+
+
+class AttachmentOrigin(NamedTuple):
+    course_code: str
+    filename: str
+    ancestors: list[str]
 
 
 @dataclass
@@ -21,9 +28,21 @@ class Transfer:
     root: Path
     layout_root: str
     rule: str | None
-    archive: tuple | None
-    origin: tuple | None = None
+    archive: ArchiveAction | None
+    action: str = "download"
+    origin: AttachmentOrigin | None = None
     target: Path | None = None
+    previous_identity: tuple[int, int, int, int] | None = None
+
+
+def _identity(path):
+    if path is None:
+        return None
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
 def prepare_transfer(store, decision, *, key, course_id, filename, modified, previous,
@@ -31,16 +50,32 @@ def prepare_transfer(store, decision, *, key, course_id, filename, modified, pre
     archive = None
     if decision.relocate:
         archive = prepare_archive(root, previous.relative_to(root), key, store, reserved)
+    action = decision.action
+    if action == "copy" and decision.relocate and archive is None:
+        action = "download"
     return Transfer(key, course_id, filename, modified, previous, decision.directory, root,
-                    layout_root, decision.rule, archive, origin, target)
+                    layout_root, decision.rule, archive, action, origin, target, _identity(previous))
 
 
-def execute(store, transfer, now, result, download=None):
+@dataclass(frozen=True)
+class CompletedTransfer:
+    action: str
+    path: Path
+    size: int
+    archived: bool
+    archive_error: str | None = None
+
+
+def execute(store, transfer, now, download=None):
     t = transfer
+    if not t.directory.resolve().is_relative_to(t.root.resolve()):
+        raise ValueError(f"目标目录已变化 {t.directory}")
+    if t.action == "copy" and _identity(t.previous) != t.previous_identity:
+        raise ValueError(f"来源文件已变化 {t.previous}")
     t.directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=t.directory) as staging:
         staged = Path(staging) / "attachment"
-        if download is None:
+        if t.action == "copy":
             shutil.copy2(t.previous, staged)
         else:
             download(staged)
@@ -48,6 +83,8 @@ def execute(store, transfer, now, result, download=None):
         target = t.target or available_target(t.directory, t.filename, store, t.key, t.previous, staged)
         owner = store.path_owner(str(target))
         if target == t.previous and owner == t.key and not target.is_symlink():
+            if _identity(target) != t.previous_identity:
+                raise ValueError(f"目标文件已变化 {target}")
             staged.replace(target)
         elif owner or target.is_symlink():
             raise ValueError(f"目标归属已变化 {target}")
@@ -60,12 +97,9 @@ def execute(store, transfer, now, result, download=None):
     store.record_download(t.key, t.course_id, str(target), t.modified, size, now,
                           layout_root=t.layout_root, rule_directory=t.rule,
                           archive=t.archive, origin=t.origin)
-    if download is None:
-        result.copied += 1
-    else:
-        result.downloaded += 1
-    result.files.append(str(target))
     if t.archive:
-        finish_archive(store, t.key, t.root, target, *t.archive)
-        result.archived += 1
-    return size
+        try:
+            finish_archive(store, t.key, t.root, target, *t.archive)
+        except (OSError, ValueError) as exc:
+            return CompletedTransfer(t.action, target, size, False, str(exc))
+    return CompletedTransfer(t.action, target, size, bool(t.archive))

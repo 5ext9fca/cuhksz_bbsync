@@ -147,7 +147,9 @@ function render() {
 async function load() {
   const seq = ++LOAD_SEQUENCE;
   try {
-    const data = await request("/api/tasks", { cache: "no-store" });
+    const [data, scan, report] = await Promise.all(
+      ["/api/tasks", "/api/scan", "/api/runs/latest"].map(url => request(url, { cache: "no-store" }))
+    );
     if (
       !data ||
       !["tasks", "pending", "hidden"].every(
@@ -167,11 +169,11 @@ async function load() {
       throw new Error("清单暂不可用");
     if (seq !== LOAD_SEQUENCE) return false;
     const previousScan = STATE?.last_scan;
-    STATE = data;
-    renderOnlineReport(data.online_report);
+    STATE = { ...data, scan };
+    renderOnlineReport(report);
     if (view !== "tasks" && previousScan !== data.last_scan) showBrowse();
     LOAD_ERROR = false;
-    scanController.observe(data.scan);
+    scanController.observe(scan);
     render();
     return true;
   } catch (_) {
@@ -257,7 +259,7 @@ function renderOnlineReport(report) {
   const time = value => value ? fmt(parseUTC(value)) : "暂无记录";
   const details = [], issues = [];
   summary.textContent = report
-    ? `最近${({daemon: "定时同步", sync: "同步", scan: "扫描"})[report.kind] || "同步"} · ${states[report.state] || report.state} · ${time(report.started_at)}${report.finished_at ? " → " + time(report.finished_at) : ""}`
+    ? `最近${({daemon: "定时同步", sync: "同步", scan: "扫描", pull: "附件下载"})[report.kind] || "同步"} · ${states[report.state] || report.state} · ${time(report.started_at)}${report.finished_at ? " → " + time(report.finished_at) : ""}`
     : "暂无同步记录";
   for (const item of report?.dimensions || []) {
     const title = `${item.course} · ${labels[item.dimension] || item.dimension}`;

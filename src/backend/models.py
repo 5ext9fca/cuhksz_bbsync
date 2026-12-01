@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
 
 @dataclass(frozen=True)
@@ -17,14 +18,26 @@ class Term:
 
 
 @dataclass(frozen=True)
-class Course:
-    id: str  # 内部 id, 如 _17236_1
-    course_id: str  # 人类可读, 如 MAT3007:Optimization_L01
+class CourseRef:
+    id: str
+    code: str
     name: str
+
+    @property
+    def course_id(self):
+        return self.code
+
+
+@dataclass(frozen=True)
+class Course(CourseRef):
     term_id: str | None
     role: str  # courseRoleId
     availability: str  # Yes / No / Term
     ultra_status: str
+
+    @property
+    def ref(self) -> CourseRef:
+        return CourseRef(self.id, self.course_id, self.name)
 
     @property
     def is_active(self) -> bool:
@@ -80,3 +93,12 @@ class Attachment:
     id: str
     file_name: str
     mime_type: str | None = None
+
+
+class ContentNode(NamedTuple):
+    ancestors: list[str]
+    content: Content
+
+    @property
+    def parent_id(self):
+        return self.content.parent_id

@@ -4,8 +4,15 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
 from .filenames import candidates, digest
+
+
+class ArchiveAction(NamedTuple):
+    source: str
+    destination: str
+    identity: str
 
 
 def _identity(path):
@@ -27,10 +34,10 @@ def rule_relocated(existing, root, previous, directory, bb_folder, rule, explici
     if explicit_dest or previous is None or previous.parent == directory or not previous.is_relative_to(root):
         return False
     # Older rows have no saved root. The original BB folder provides a known baseline.
-    if existing["layout_root"] is None:
+    if existing.layout_root is None:
         return previous.parent == bb_folder and rule is not None
-    return (existing["layout_root"] == str(root.absolute())
-            and (existing["rule_directory"] is not None or rule is not None))
+    return (existing.layout_root == str(root.absolute())
+            and (existing.rule_directory is not None or rule is not None))
 
 
 def prepare_archive(root, previous, key, store, reserved=()):
@@ -42,7 +49,7 @@ def prepare_archive(root, previous, key, store, reserved=()):
     if _identity(source) != identity:
         raise ValueError(f"旧文件已变化：{source}")
     destination = _vacant(root / "archive" / previous, store, reserved)
-    return str(source), str(destination), f"{identity}:{checksum}"
+    return ArchiveAction(str(source), str(destination), f"{identity}:{checksum}")
 
 
 def finish_archive(store, key, root, current, source, destination, identity):

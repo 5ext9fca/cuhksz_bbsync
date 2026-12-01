@@ -26,7 +26,7 @@ refreshQueue();
 setThemeIcon();
 load();
 setInterval(async () => {
-  if (pageActive && !document.hidden) await load();
+  if (pageActive && !document.hidden && !scanController.active) await load();
 }, 60000);
 window.addEventListener("pagehide", () => {
   pageActive = false;

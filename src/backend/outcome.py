@@ -2,15 +2,18 @@
 from dataclasses import dataclass, field
 
 from .files.result import MirrorResult
+from .models import CourseRef
 from .logging_setup import redact
 from .scanner import ScanResult
 
 
 @dataclass
 class RunResult:
+    run_id: int | None = None
     scan: ScanResult | None = None
     destination: str | None = None
     courses: dict[str, MirrorResult] = field(default_factory=dict)
+    identities: dict[str, CourseRef] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
 
     @property
@@ -24,18 +27,16 @@ class RunResult:
             return "partial" if usable else "failed"
         return "partial" if self.scan and self.scan.failures else "ok"
 
-    @property
-    def exit_code(self):
-        return {"ok": 0, "partial": 3, "failed": 1}[self.state]
-
-    def render(self):
-        lines = [render_scan(self.scan) if self.scan else "", *self.errors]
-        if self.destination:
-            lines.append(f"下载目录：{self.destination}")
-        for code, course in self.courses.items():
-            lines.append(course_summary(code, course))
-            lines.extend(course.errors[:5])
-        return redact("\n".join(filter(None, lines)))
+def render_run(result):
+    lines = [render_scan(result.scan) if result.scan else "", *result.errors]
+    if result.destination:
+        lines.append(f"下载目录：{result.destination}")
+    for cid, course in result.courses.items():
+        ref = result.identities.get(cid)
+        label = (ref.name or ref.code) if ref else cid
+        lines.append(course_summary(label, course))
+        lines.extend(course.errors[:5])
+    return redact("\n".join(filter(None, lines)))
 
 
 def course_summary(code, result):

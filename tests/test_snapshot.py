@@ -86,3 +86,21 @@ def test_export_and_import_confirmation(tmp_path, monkeypatch):
     assert config.read_bytes() == b"# second"
     assert main(restore + ["--yes"]) == 0
     assert config.read_bytes() == b"# first"
+
+
+def test_snapshot_and_local_config_report_the_same_invalid_field(tmp_path):
+    import pytest
+    from bbsync.config import load_config
+    from bbsync.snapshot import stage
+
+    config = tmp_path / "config.toml"
+    config.write_text('[scan]\nexclude="MAT"')
+    with pytest.raises(ValueError, match=r"scan\.exclude") as local:
+        load_config(config)
+    archive = tmp_path / "invalid.zip"
+    with zipfile.ZipFile(archive, "w") as out:
+        out.writestr("manifest.json", '{"version":1}')
+        out.writestr("config.toml", config.read_bytes())
+    with zipfile.ZipFile(archive) as source, pytest.raises(ValueError) as imported:
+        stage(source, tmp_path / "stage")
+    assert str(local.value) in str(imported.value)

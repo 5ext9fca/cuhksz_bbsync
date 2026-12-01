@@ -4,7 +4,7 @@ import keyring
 import pytest
 from keyring.backend import KeyringBackend
 
-from bbsync.config import AppPaths, Config, load_config, make_course_filter
+from bbsync.config import AppPaths, load_config, make_course_filter
 from bbsync.diff import diff_columns
 from bbsync.errors import CredentialError
 from bbsync.models import Column, ColumnStatus, Course
@@ -38,7 +38,7 @@ def _course(code):
 # ---------- config ----------
 def test_load_config_defaults_when_missing(tmp_path):
     cfg = load_config(tmp_path / "nope.toml")
-    assert cfg.archive_overdue_weeks == 4 and cfg.dashboard_port == 8765 and cfg.include == []
+    assert cfg.scan.archive_overdue_weeks == 4 and cfg.dashboard.port == 8765 and cfg.scan.include == []
 
 
 def test_load_config_parses(tmp_path):
@@ -48,20 +48,22 @@ def test_load_config_parses(tmp_path):
         '[download]\ndest="/tmp/x"\n[dashboard]\nport=9000\n'
     )
     cfg = load_config(p)
-    assert cfg.include == ["MAT"] and cfg.exclude == ["PED"]
+    assert cfg.scan.include == ["MAT"] and cfg.scan.exclude == ["PED"]
     assert (
-        cfg.archive_overdue_weeks == 2
-        and cfg.download_dest == str(Path("/tmp/x").expanduser())
-        and cfg.dashboard_port == 9000
+        cfg.scan.archive_overdue_weeks == 2
+        and cfg.download.dest == str(Path("/tmp/x").expanduser())
+        and cfg.dashboard.port == 9000
     )
 
 
-def test_course_filter_include_exclude():
-    cfg = Config(include=["MAT"], exclude=["PED"], archive_overdue_weeks=4, download_dest="x", dashboard_port=1)
+def test_course_filter_include_exclude(tmp_path):
+    (tmp_path / "config.toml").write_text('[scan]\ninclude=["MAT"]\nexclude=["PED"]')
+    cfg = load_config(tmp_path / "config.toml")
     f = make_course_filter(cfg)
     assert f(_course("MAT3007:Opt")) is True
     assert f(_course("CSC3001")) is False  # 不在白名单
-    cfg2 = Config(include=[], exclude=["PED"], archive_overdue_weeks=4, download_dest="x", dashboard_port=1)
+    (tmp_path / "config.toml").write_text('[scan]\nexclude=["PED"]')
+    cfg2 = load_config(tmp_path / "config.toml")
     f2 = make_course_filter(cfg2)
     assert f2(_course("PED1201:Badminton")) is False
     assert f2(_course("MAT3007")) is True
@@ -73,8 +75,8 @@ def test_archive_overdue_hides_old_undone():
     cols = [Column("_old", "Old", "2026-01-30T15:59:00.000Z"),
             Column("_new", "New", "2026-06-30T15:59:00.000Z")]
     sts = {"_old": ColumnStatus("None"), "_new": ColumnStatus("None")}
-    for ch in diff_columns({}, cols, sts, cid="_c", scan_id=1, suppress=False):
-        s.apply_change(ch, NOW)
+    for ch in diff_columns({}, cols, sts, cid="_c", suppress=False):
+        s.apply_change(ch, NOW, "_c", 1)
     assert len(s.actionable_tasks()) == 2
     assert s.archive_overdue(NOW, weeks=4) == 1  # Old 逾期 >4 周
     assert [t["name"] for t in s.actionable_tasks()] == ["New"]

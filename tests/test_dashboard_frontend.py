@@ -246,7 +246,7 @@ def test_dashboard_disconnect_reconnects_only_then_restores_scan_retry_action():
     result = frontend("retry_load_failure")
     assert result["disconnected"]["retryLabel"] == "重新连接"
     assert [(r["url"], r.get("method", "GET")) for r in result["requests"]] == [
-        ("/api/tasks", "GET"),
+        ("/api/tasks", "GET"), ("/api/scan", "GET"), ("/api/runs/latest", "GET"),
     ]
     assert result["retryLabel"] == "重新扫描"
     assert result["retryVisible"] is True
@@ -257,7 +257,7 @@ def test_uncertain_scan_post_notice_reconnects_without_starting_another_scan():
     result = frontend("retry_uncertain_post")
     assert result["uncertain"]["retryLabel"] == "重新连接"
     assert [(r["url"], r.get("method", "GET")) for r in result["requests"]] == [
-        ("/api/tasks", "GET"),
+        ("/api/tasks", "GET"), ("/api/scan", "GET"), ("/api/runs/latest", "GET"),
     ]
     assert result["active"] is True
     assert result["retryVisible"] is False

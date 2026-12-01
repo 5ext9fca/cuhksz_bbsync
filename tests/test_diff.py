@@ -3,7 +3,7 @@ import pytest
 
 from bbsync.diff import diff_announcements, diff_columns
 from bbsync.models import Announcement, Column, ColumnStatus
-from bbsync.store import Change, Store
+from bbsync.store import Store
 
 NOW = "2026-06-28T00:00:00.000Z"
 DUE1 = "2026-06-30T15:59:00.000Z"
@@ -13,12 +13,12 @@ CID = "_c1"
 
 
 def _apply(store, changes):
-    return sum(store.apply_change(c, NOW) for c in changes)
+    return sum(store.apply_change(c, NOW, CID, 1) for c in changes)
 
 
 def _cols(store, cols, statuses, scan_id, suppress):
     known = store.known_entities(CID, "column")
-    return diff_columns(known, cols, statuses, cid=CID, scan_id=scan_id, suppress=suppress)
+    return diff_columns(known, cols, statuses, cid=CID, suppress=suppress)
 
 
 def test_D1_new_then_idempotent():
@@ -129,22 +129,18 @@ def test_D6_rename_not_new_and_payload_updated():
     st = {"_h1": ColumnStatus("None")}
     _apply(s, _cols(s, [Column("_h1", "HW1", DUE1)], st, 1, suppress=True))
     assert _apply(s, _cols(s, [Column("_h1", "HW1 (final)", DUE1)], st, 2, suppress=False)) == 0
-    import json
     row = s.known_entities(CID, "column")["col:_c1:_h1"]
-    assert json.loads(row["payload_json"])["name"] == "HW1 (final)"
+    assert row.column.name == "HW1 (final)"
 
 
 def test_D7_atomic_seen_and_event_rollback():
     s = Store(":memory:")
-    bad = Change(
-        seen={"entity_key": "col:_c1:_x", "kind": "column", "course_id": CID, "bb_id": "_x",
-              "due_utc": DUE1, "grade_status": "None", "grade_score": None,
-              "payload": {"name": "X"}, "scan_id": 1},
-        events=[{"dedup_key": "k", "entity_key": "col:_c1:_x", "event_type": "new_assignment"}],
-        # 缺 title → 插入时 KeyError → 整事务回滚
-    )
-    with pytest.raises(KeyError):
-        s.apply_change(bad, NOW)
+    import sqlite3
+    s._conn.execute("""CREATE TRIGGER reject_event BEFORE INSERT ON event
+                       BEGIN SELECT RAISE(ABORT, 'event rejected'); END""")
+    changes = _cols(s, [Column("_x", "X", DUE1)], {}, 1, suppress=False)
+    with pytest.raises(sqlite3.IntegrityError, match="event rejected"):
+        _apply(s, changes)
     assert "col:_c1:_x" not in s.known_entities(CID, "column")  # seen 也回滚
 
 
@@ -152,8 +148,8 @@ def test_announcements_new_and_idempotent():
     s = Store(":memory:")
     anns = [Announcement("_a1", "Reminder", "2026-06-23T10:35:02.000Z", "body")]
     known = s.known_entities(CID, "announcement")
-    ch = diff_announcements(known, anns, cid=CID, scan_id=1, suppress=False)
+    ch = diff_announcements(known, anns, cid=CID, suppress=False)
     assert _apply(s, ch) == 1
     known2 = s.known_entities(CID, "announcement")
-    ch2 = diff_announcements(known2, anns, cid=CID, scan_id=2, suppress=False)
+    ch2 = diff_announcements(known2, anns, cid=CID, suppress=False)
     assert _apply(s, ch2) == 0

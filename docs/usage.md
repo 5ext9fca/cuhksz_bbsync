@@ -83,7 +83,7 @@ directory = "Labs/Lab{num}"
 | `bbsync setup` / `bbsync whoami` | 配置账号 / 验证学校登录 |
 | `bbsync scan` | 扫描课程更新 |
 | `bbsync tasks` / `bbsync pending` | 查看任务 / 查看待批改作业 |
-| `bbsync done N` / `bbsync undone N` | 标记第 N 项完成 / 撤销；先用 `tasks` 确认编号 |
+| `bbsync done KEY` / `bbsync undone KEY` | 按 `tasks` 显示的稳定任务键标记完成 / 撤销 |
 | `bbsync courses` | 查看在读课程及编号 |
 | `bbsync files pull MAT3007` | 下载课程代码匹配的资料，也可使用课程编号 |
 | `bbsync find slides` | 按关键词检索本地下载记录 |
@@ -123,3 +123,7 @@ directory = "Labs/Lab{num}"
 
 `scan`、`sync` 与三个 `files` 命令返回 0 表示成功（包括空结果），3 表示部分完成，
 1 表示失败或工作锁占用。参数用法错误返回 2。
+
+升级到新版本前，请用旧版本完成待处理的附件归档和文件名修复。新版在同一配置目录创建
+`state-v2.db`，首次扫描静默建立基线。旧 `state.db` 和下载目录保留。手动完成标记、
+隐藏标记、通知历史和附件登记需要在新库重新建立。

@@ -8,7 +8,7 @@ from bbsync.platform import default_download_dir
 
 def test_apppaths_uses_env_root(tmp_path):
     p = AppPaths(root=tmp_path / ".bbsync")
-    assert p.db_path.name == "state.db"
+    assert p.db_path.name == "state-v2.db"
     assert p.session_path.name == "session"
     assert str(p.root) in str(p.db_path)
 

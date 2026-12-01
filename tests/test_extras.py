@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from bbsync.config import CourseLayout
+from bbsync.config import ContainsRule, CourseLayout
 from bbsync.diff import diff_announcements
 from bbsync.downloader import mirror
 from bbsync.extract import announcement_is_important
@@ -25,9 +25,9 @@ def test_diff_marks_important_announcement():
     s = Store(":memory:")
     anns = [Announcement("_a1", "Midterm Exam Announcement", "2026-06-26T00:00:00Z", "期中考试安排")]
     ch = diff_announcements(s.known_entities("_c1", "announcement"), anns,
-                            cid="_c1", scan_id=1, suppress=False)
+                            cid="_c1", suppress=False)
     for c in ch:
-        s.apply_change(c, NOW)
+        s.apply_change(c, NOW, "_c1", 1)
     ev = s.claim_pending_events(NOW)[0]
     assert "[重要]" in ev["title"]
 
@@ -56,7 +56,7 @@ class _DLClient:
     ([("midterm", "_exams")], "_exams"),
 ])
 def test_archive_uses_course_rules_or_blackboard_folder(tmp_path, rules, expected):
-    layout = CourseLayout(None, rules) if rules is not None else None
+    layout = CourseLayout(None, [ContainsRule(text, Path(path)) for text, path in rules]) if rules is not None else None
     res = mirror(_DLClient(), Store(":memory:"), COURSE, tmp_path, now=NOW, layout=layout)
     base = tmp_path / "MAT3007_Opt"
     assert res.downloaded == 2
@@ -83,9 +83,9 @@ def test_grading_backlog_and_summary():
     # 一个已交(NeedsGrading)且截止已过很久的作业
     for ch in diff_columns(
         {}, [Column("_h1", "HW1", "2026-05-01T15:59:00.000Z")],
-        {"_h1": ColumnStatus("NeedsGrading")}, cid="_c", scan_id=1, suppress=False,
+        {"_h1": ColumnStatus("NeedsGrading")}, cid="_c", suppress=False,
     ):
-        s.apply_change(ch, NOW)
+        s.apply_change(ch, NOW, "_c", 1)
     backlog = s.grading_backlog(NOW, days=14)
     assert len(backlog) == 1 and backlog[0]["name"] == "HW1"
     sid = s.start_scan(NOW)
@@ -100,10 +100,10 @@ def test_submitted_ungraded_and_format():
     s = Store(":memory:")
     for ch in diff_columns(
         {}, [Column("_h1", "HW2", "2026-05-01T15:59:00.000Z")],
-        {"_h1": ColumnStatus("NeedsGrading")}, cid="_c", scan_id=1, suppress=False,
+        {"_h1": ColumnStatus("NeedsGrading")}, cid="_c", suppress=False,
         course_code="MAT3007:Optimization_L01",
     ):
-        s.apply_change(ch, NOW)
+        s.apply_change(ch, NOW, "_c", 1)
     p = s.submitted_ungraded()
     assert len(p) == 1 and p[0]["name"] == "HW2"
     assert p[0]["course"] == "MAT3007:Optimization_L01"
@@ -129,8 +129,8 @@ def test_submitted_ungraded_excludes_scored_and_zero_point():
         "_h2": ColumnStatus("NeedsGrading", 100.0),
         "_h3": ColumnStatus("NeedsGrading", None),
     }
-    for ch in diff_columns({}, cols, statuses, cid="_c", scan_id=1, suppress=False):
-        s.apply_change(ch, NOW)
+    for ch in diff_columns({}, cols, statuses, cid="_c", suppress=False):
+        s.apply_change(ch, NOW, "_c", 1)
     assert [p["name"] for p in s.submitted_ungraded()] == ["真待批改"]
 
 
@@ -145,8 +145,8 @@ def test_actionable_excludes_zero_point_placeholder():
         Column("_t2", "Schedule Dates", DUE, score_possible=0),
     ]
     statuses = {"_t1": ColumnStatus("None", None), "_t2": ColumnStatus("None", None)}
-    for ch in diff_columns({}, cols, statuses, cid="_c", scan_id=1, suppress=False):
-        s.apply_change(ch, NOW)
+    for ch in diff_columns({}, cols, statuses, cid="_c", suppress=False):
+        s.apply_change(ch, NOW, "_c", 1)
     assert [t["name"] for t in s.actionable_tasks()] == ["Real HW"]
 
 
@@ -160,8 +160,8 @@ def test_tasks_expose_content_id_for_jump():
         Column("_p1", "待批改HW", "2026-05-01T15:59:00.000Z", content_id="_638685_1", score_possible=100),
     ]
     statuses = {"_t1": ColumnStatus("None"), "_p1": ColumnStatus("NeedsGrading", None)}
-    for ch in diff_columns({}, cols, statuses, cid="_c", scan_id=1, suppress=False):
-        s.apply_change(ch, NOW)
+    for ch in diff_columns({}, cols, statuses, cid="_c", suppress=False):
+        s.apply_change(ch, NOW, "_c", 1)
     assert s.actionable_tasks()[0]["content_id"] == "_618329_1"
     assert s.submitted_ungraded()[0]["content_id"] == "_638685_1"
 
@@ -176,6 +176,6 @@ def test_grading_backlog_excludes_scored():
             Column("_h2", "无分", DUE, score_possible=100)]
     statuses = {"_h1": ColumnStatus("NeedsGrading", 90.0),
                 "_h2": ColumnStatus("NeedsGrading", None)}
-    for ch in diff_columns({}, cols, statuses, cid="_c", scan_id=1, suppress=False):
-        s.apply_change(ch, NOW)
+    for ch in diff_columns({}, cols, statuses, cid="_c", suppress=False):
+        s.apply_change(ch, NOW, "_c", 1)
     assert [b["name"] for b in s.grading_backlog(NOW, days=14)] == ["无分"]

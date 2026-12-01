@@ -3,7 +3,7 @@ import json
 from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
-from types import SimpleNamespace
+from .models import CourseRef
 
 from .files.result import MirrorResult
 from .files.execute import prepare_transfer, execute as execute_transfer
@@ -18,14 +18,14 @@ from .store import Store, now_utc
 
 
 def local_courses(store, ref):
-    codes = {r["id"]: r["code"] for r in store.browse_roster()["items"]}
+    directory = store.course_directory()
     groups = defaultdict(list)
     for row in store.local_attachments():
         cid = row["course_id"]
         groups[cid].append(row)
-        if row["course_code"]:
-            codes[cid] = row["course_code"]
-    courses = [(SimpleNamespace(id=cid, course_id=codes.get(cid) or cid), rows)
+        if cid not in directory:
+            directory[cid] = CourseRef(cid, row["course_code"] or cid, cid)
+    courses = [(directory[cid], rows)
                for cid, rows in groups.items()]
     if ref is None:
         return courses
@@ -52,7 +52,7 @@ def placement(row, store, root, layout, reserved):
     else:
         original = row["filename"]
         folder = blackboard_folder(root, json.loads(row["ancestors"]))
-    decision = plan(AttachmentSource(key, original, folder), RegisteredFile(source, row), root, layout)
+    decision = plan(AttachmentSource(key, original, folder), RegisteredFile.from_row(source, row), root, layout)
     directory = decision.directory
     if directory.resolve() != directory.absolute():
         raise ValueError(f"目标目录包含链接或越界 {directory}")
@@ -66,7 +66,7 @@ def placement(row, store, root, layout, reserved):
     if decision.relocate and not transfer.archive:
         raise ValueError("旧文件无法安全归档")
     if transfer.archive:
-        reserved.add(Path(transfer.archive[1]))
+        reserved.add(Path(transfer.archive.destination))
     return transfer, decision
 
 
@@ -99,7 +99,7 @@ def _layout(paths, store, args):
         if args.course is None and layout is None:
             continue
         outcome.courses[course.id] = result
-        root = course_base(course, config.download_dest, layout).absolute()
+        root = course_base(course, config.download.dest, layout).absolute()
         pending = {entry["att_key"]: entry for entry in store.pending_archives(course.id)}
         for entry in pending.values():
             reserved.update((Path(entry["source"]), Path(entry["destination"])))
@@ -116,7 +116,7 @@ def _layout(paths, store, args):
                 match = f"规则 {decision.index}" if decision.index else "BB 目录"
                 print(f"{course.course_id} · {action} · {match}：{transfer.previous} → {transfer.target}")
                 if transfer.archive:
-                    print(f"  归档 → {transfer.archive[1]}")
+                    print(f"  归档 → {transfer.archive.destination}")
                 planned.append((transfer, result))
             except (OSError, ValueError) as exc:
                 print(redact(f"未处理 {row['local_path']}：{exc}"))
@@ -128,7 +128,7 @@ def _layout(paths, store, args):
                     store.remember_layout(transfer.key, transfer.layout_root, transfer.rule)
                 result.skipped += 1
             elif execute:
-                execute_transfer(store, transfer, now_utc(), result)
+                result.record(execute_transfer(store, transfer, now_utc()))
             else:
                 result.copied += 1
                 result.archived += int(bool(transfer.archive))
@@ -138,4 +138,5 @@ def _layout(paths, store, args):
     totals = [sum(getattr(r, name) for r in outcome.courses.values())
               for name in ("copied", "archived", "skipped", "failed")]
     print(("执行：" if execute else "预览：") + "复制 {}，归档 {}，已就位 {}，未处理 {}".format(*totals))
-    return outcome.exit_code
+    from .cli import exit_code
+    return exit_code(outcome)

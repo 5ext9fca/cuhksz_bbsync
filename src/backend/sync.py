@@ -1,14 +1,13 @@
 """Online synchronization, course discovery and result persistence."""
 from contextlib import closing
 
-from .bbclient import API, BB, BbClient
+from .bbclient import BbClient
 from .config import load_config, load_course_layout, make_course_filter
 from .downloader import mirror
-from .errors import TransportError
 from .locking import lock
 from .logging_setup import redact
 from .notifier import MacNotifier, deliver_pending
-from .outcome import RunResult, course_summary
+from .outcome import RunResult, course_summary, render_run
 from .scanner import ScanResult, scan
 from .secrets import load_credentials
 from .session import ensure_session, refresh_session
@@ -18,27 +17,13 @@ from .transport import CurlCffiTransport
 
 def authenticated_client(paths, store, creds):
     transport = CurlCffiTransport()
-    verified_identity = None
 
     def relogin():
         refresh_session(transport, store, creds, paths.session_path, now_utc())
 
-    def verify(t):
-        nonlocal verified_identity
-        # get_me() 的 401 与网络错误同属 TransportError，此处先按响应状态区分。
-        response = t.request("GET", f"{BB}{API}/users/me", headers={"Accept": "application/json"})
-        if response.status == 401:
-            return False
-        if response.status != 200:
-            raise TransportError(f"Blackboard 会话验证失败：HTTP {response.status}")
-        identity = response.json()
-        if not isinstance(identity, dict) or not identity.get("id"):
-            raise TransportError("Blackboard 会话验证返回了无效的用户信息，请稍后重试")
-        verified_identity = identity
-        return True
-
-    ensure_session(transport, store, creds, paths.session_path, now=now_utc(), verify=verify)
-    return BbClient(transport, relogin=relogin, verified_identity=verified_identity)
+    identity = ensure_session(transport, store, creds, paths.session_path, now=now_utc(),
+                              verify=BbClient.verify_identity)
+    return BbClient(transport, relogin=relogin, verified_identity=identity)
 
 
 class Discovery:
@@ -59,19 +44,20 @@ class Discovery:
         return self.courses
 
 
-def _scan_report(client, store, notifier, *, now: str, course_filter=None, archive_weeks: int = 0, discovery=None) -> ScanResult:
+def _scan_report(client, store, notifier, *, now: str, course_filter=None, archive_weeks: int = 0, discovery=None, run_id=None) -> ScanResult:
     """登录后的扫描装配（client 已就绪，便于测试注入）。
     真实 client(含 clone) 并行抓取提速；测试用的 FakeClient 无 clone → 串行。"""
     discovery = discovery or Discovery(client)
     parallel = hasattr(client, "clone")
     result = scan(
-        client, store, discovery.identity(), roster=discovery.roster, trees=discovery.trees,
+        client, store.scans, discovery.identity(), roster=discovery.roster, run_id=run_id,
         now=now, course_filter=course_filter,
         fetch_workers=6 if parallel else 1,
         client_factory=client.clone if parallel else None,
     )
+    discovery.trees = result.trees
     result.archived = store.archive_overdue(now, archive_weeks) if archive_weeks else 0
-    result.sent = deliver_pending(store, notifier, now)
+    result.sent = deliver_pending(store.notifications, notifier, now)
     result.outstanding = len(store.outstanding_tasks())
     return result
 
@@ -79,8 +65,10 @@ def _scan_report(client, store, notifier, *, now: str, course_filter=None, archi
 def _record_course(store, course, result, outcome):
     code = course.course_id or course.id
     result.errors = [redact(message) for message in result.errors]
-    outcome.courses[code] = result
-    store.record_mirror_status(course, course_summary(code, result), bool(result.failed), now_utc())
+    outcome.courses[course.id] = result
+    outcome.identities[course.id] = course.ref
+    store.scans.register_courses([course])
+    store.record_mirror_status(outcome.run_id, course, result, course_summary(code, result), now_utc())
 
 
 def _sync_courses(client, store, paths, cfg, outcome, discovery):
@@ -95,7 +83,7 @@ def _sync_courses(client, store, paths, cfg, outcome, discovery):
             layout = load_course_layout(directory, code)
             if layout is None:
                 continue
-            result = mirror(client, store, course, cfg.download_dest, now=now_utc(), layout=layout,
+            result = mirror(client, store, course, cfg.download.dest, now=now_utc(), layout=layout,
                             contents=discovery.trees.get(course.id))
         except Exception as exc:
             from .files.result import MirrorResult
@@ -124,8 +112,9 @@ def run_online(paths, kind, *, ref=None, dest=None):
         raise ValueError(f"Unknown online run kind: {kind}")
     paths.ensure_dirs()
     with lock(paths, "work"), closing(Store(paths.db_path)) as store:
+        store.interrupt_runs(now_utc())
         report = store.begin_online(kind, now_utc())
-        outcome = RunResult()
+        outcome = RunResult(run_id=report["run_id"])
         try:
             store.interrupt_transfers()
             client = authenticated_client(paths, store, load_credentials())
@@ -136,16 +125,16 @@ def run_online(paths, kind, *, ref=None, dest=None):
                 code = course.course_id or course.id
                 layout = load_course_layout(paths.root / "courses", code)
                 from .placement import course_base
-                base = course_base(course, dest or cfg.download_dest, layout, bool(dest))
-                result = mirror(client, store, course, dest or cfg.download_dest, now=now_utc(),
+                base = course_base(course, dest or cfg.download.dest, layout, bool(dest))
+                result = mirror(client, store, course, dest or cfg.download.dest, now=now_utc(),
                                 layout=layout, explicit_dest=bool(dest))
                 outcome.destination = str(base)
                 _record_course(store, course, result, outcome)
             else:
                 try:
                     outcome.scan = _scan_report(
-                        client, store, MacNotifier(), discovery=discovery, now=now_utc(),
-                        course_filter=make_course_filter(cfg), archive_weeks=cfg.archive_overdue_weeks,
+                        client, store, MacNotifier(), discovery=discovery, now=now_utc(), run_id=outcome.run_id,
+                        course_filter=make_course_filter(cfg), archive_weeks=cfg.scan.archive_overdue_weeks,
                     )
                 except Exception as exc:
                     outcome.errors.append(redact(f"扫描失败：{exc}"))
@@ -155,6 +144,6 @@ def run_online(paths, kind, *, ref=None, dest=None):
             outcome.errors.append(redact(str(exc)))
         finally:
             store.interrupt_transfers()
-        report.update(state=outcome.state, message=outcome.render(), finished_at=now_utc())
+        report.update(state=outcome.state, message=render_run(outcome), finished_at=now_utc())
         store.save_online(report)
         return outcome
