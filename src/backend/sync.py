@@ -8,6 +8,7 @@ from .downloader import mirror
 from .errors import TransportError
 from .logging_setup import redact
 from .notifier import MacNotifier, deliver_pending
+from .outcome import RunResult, course_summary
 from .scanner import scan
 from .secrets import load_credentials
 from .session import ensure_session, save_session
@@ -38,7 +39,7 @@ def authenticated_client(paths, store, creds):
     return BbClient(transport, relogin=relogin)
 
 
-def _scan_report(client, store, notifier, *, now: str, course_filter=None, archive_weeks: int = 0) -> tuple[str, bool]:
+def _scan_report(client, store, notifier, *, now: str, course_filter=None, archive_weeks: int = 0):
     """登录后的扫描装配（client 已就绪，便于测试注入）。
     真实 client(含 clone) 并行抓取提速；测试用的 FakeClient 无 clone → 串行。"""
     me = client.get_me()
@@ -59,41 +60,28 @@ def _scan_report(client, store, notifier, *, now: str, course_filter=None, archi
     if archived:
         lines.append(f"已归档 {archived} 个逾期旧作业")
     lines.append(f"未完成作业：{len(outstanding)} 项（bbsync tasks 查看）")
-    return "\n".join(lines), bool(result.failures)
+    return "\n".join(lines), result
 
 
-def _sync_courses(client, store, paths, cfg, summary, failed, scan_error):
-    any_mirror_success = False
-    lines = [summary]
+def _sync_courses(client, store, paths, cfg, outcome):
     directory = paths.root / "courses"
-    if any(directory.glob("*.toml")):
+    if not any(directory.glob("*.toml")):
+        return
+    for course in client.list_courses(client.get_me().id):
+        if not course.is_active:
+            continue
+        code = course.course_id or course.id
         try:
-            courses = client.list_courses(client.get_me().id)
-        except Exception as exc:
-            if scan_error:
-                raise
-            return f"{summary}\n附件整理失败：无法读取课程列表（{exc}）", True
-        for course in courses:
-            if not course.is_active:
+            layout = load_course_layout(directory, code)
+            if layout is None:
                 continue
-            try:
-                layout = load_course_layout(directory, course.course_id or course.id)
-                if layout is None:
-                    continue
-                result = mirror(client, store, course, cfg.download_dest, now=now_utc(), layout=layout)
-                failed |= bool(result.failed)
-                lines.append(f"{course.course_id}：下载 {result.downloaded}，复制 {result.copied}，归档 {result.archived}，"
-                             f"跳过 {result.skipped}，失败 {result.failed}")
-                store.record_mirror_status(course, lines[-1], bool(result.failed), now_utc())
-                any_mirror_success |= not result.failed or bool(result.downloaded + result.copied + result.skipped)
-                lines.extend(result.errors[:5])
-            except Exception as exc:
-                store.record_mirror_status(course, type(exc).__name__, True, now_utc())
-                lines.append(f"{course.course_id}：{exc}")
-                failed = True
-    if scan_error and not any_mirror_success:
-        raise RuntimeError("\n".join(lines)) from scan_error
-    return "\n".join(lines), failed
+            result = mirror(client, store, course, cfg.download_dest, now=now_utc(), layout=layout)
+        except Exception as exc:
+            from .downloader import MirrorResult
+            result = MirrorResult(failed=1, errors=[str(exc)])
+        result.errors = [redact(message) for message in result.errors]
+        outcome.courses[code] = result
+        store.record_mirror_status(course, course_summary(code, result), bool(result.failed), now_utc())
 
 
 def run_online(paths, kind):
@@ -103,26 +91,21 @@ def run_online(paths, kind):
     paths.ensure_dirs()
     with closing(Store(paths.db_path)) as store:
         report = store.begin_online(kind, now_utc())
+        outcome = RunResult()
         try:
             client = authenticated_client(paths, store, load_credentials())
             cfg = load_config(paths.config_path)
-            scan_error = None
             try:
-                summary, partial = _scan_report(
+                outcome.scan_message, outcome.scan = _scan_report(
                     client, store, MacNotifier(), now=now_utc(),
                     course_filter=make_course_filter(cfg), archive_weeks=cfg.archive_overdue_weeks,
                 )
             except Exception as exc:
-                if kind == "scan":
-                    raise
-                scan_error = exc
-                summary, partial = f"扫描失败：{exc}", True
+                outcome.errors.append(redact(f"扫描失败：{exc}"))
             if kind != "scan":
-                summary, partial = _sync_courses(client, store, paths, cfg, summary, partial, scan_error)
+                _sync_courses(client, store, paths, cfg, outcome)
         except Exception as exc:
-            report.update(state="failed", message=redact(str(exc)), finished_at=now_utc())
-            store.save_online(report)
-            raise
-        report.update(state="partial" if partial else "ok", message=redact(summary), finished_at=now_utc())
+            outcome.errors.append(redact(str(exc)))
+        report.update(state=outcome.state, message=outcome.render(), finished_at=now_utc())
         store.save_online(report)
-        return summary, partial
+        return outcome

@@ -40,7 +40,11 @@ def run_daemon(paths, sync=None):
                         log.info(url)
                         print(url, flush=True)
                 with lock(paths, "work"):
-                    summary, failed = run_online(paths, "daemon") if sync is None else sync()
+                    if sync is None:
+                        result = run_online(paths, "daemon")
+                        summary, failed = result.render(), result.exit_code
+                    else:
+                        summary, failed = sync()
                 (log.error if failed else log.info)(summary)
             except Busy as exc:
                 log.info(str(exc))

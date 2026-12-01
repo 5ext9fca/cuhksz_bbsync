@@ -215,9 +215,9 @@ def cmd_whoami(_args) -> int:
 
 
 def cmd_scan(_args) -> int:
-    message, _ = sync.run_online(AppPaths(), "scan")
-    print(message)
-    return 0
+    result = sync.run_online(AppPaths(), "scan")
+    print(result.render())
+    return result.exit_code
 
 
 def cmd_config(_args) -> int:
@@ -332,9 +332,9 @@ def cmd_undone(args) -> int:
 
 
 def cmd_sync(_args):
-    summary, failed = sync.run_online(AppPaths(), "sync")
-    print(summary)
-    return int(failed)
+    result = sync.run_online(AppPaths(), "sync")
+    print(result.render())
+    return result.exit_code
 
 
 def cmd_daemon(args):
