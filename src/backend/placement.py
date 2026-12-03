@@ -1,7 +1,10 @@
 """Shared attachment placement for online and local files."""
 
+import os
 import re
+from collections import defaultdict
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 from .course_layout import LayoutMatch
@@ -30,6 +33,36 @@ def course_base(course, dest, layout=None, explicit_dest=False):
     if layout and layout.root and not explicit_dest:
         return layout.root
     return Path(dest).expanduser() / _safe(course.course_id or course.id)
+
+
+class CourseFiles:
+    def __init__(self, root):
+        self.root = root
+
+    @cached_property
+    def by_name(self):
+        paths = defaultdict(list)
+        for folder, directories, filenames in os.walk(self.root):
+            folder = Path(folder)
+            directories[:] = sorted(
+                name for name in directories if folder / name != self.root / "archive"
+            )
+            for name in filenames:
+                paths[name].append(folder / name)
+        return paths
+
+    def find(self, filename, directory, store):
+        name = _safe(filename)
+        paths = self.by_name.get(name, ())
+        for path in sorted(paths, key=lambda p: p.parent != directory):
+            if (
+                path.resolve() == self.root.resolve() / path.relative_to(self.root)
+                and path.is_file()
+                and not store.attachments.path_owner(str(path))
+                and not store.attachments.is_pending_archive_path(str(path))
+            ):
+                return path
+        return None
 
 
 def available_target(folder, filename, store, key, previous, source, reserved=()):

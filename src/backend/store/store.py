@@ -11,7 +11,7 @@ from .reports import RunReports
 from .scans import NotificationStore, ScanStore
 from .tasks import TaskStore
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 _SCHEMA = Path(__file__).parent / "schema.sql"
 
 
@@ -65,10 +65,10 @@ class Store:
             )
 
     def _migrate(self, from_version: int) -> None:
-        if from_version < 7:
+        if from_version < 9:
             with self._transaction():
                 columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(download)")}
-                for name in ("layout_root", "rule_directory"):
+                for name in ("layout_root", "rule_directory", "discovered_for"):
                     if name not in columns:
                         self._conn.execute(f"ALTER TABLE download ADD COLUMN {name} TEXT")
 

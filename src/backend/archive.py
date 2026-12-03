@@ -38,12 +38,14 @@ def _vacant(path, store, reserved=()):
 
 
 def rule_relocated(existing, root, previous, directory, bb_folder, rule, explicit_dest):
-    if (
-        explicit_dest
-        or previous is None
-        or previous.parent == directory
-        or not previous.is_relative_to(root)
+    if previous is None or previous.parent == directory or not previous.is_relative_to(root):
+        return False
+    if existing.discovered_for and (
+        existing.layout_root == str(root.absolute())
+        or existing.discovered_for == str(directory.absolute())
     ):
+        return True
+    if explicit_dest:
         return False
     # Older rows have no saved root. The original BB folder provides a known baseline.
     if existing.layout_root is None:

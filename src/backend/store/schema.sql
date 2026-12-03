@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS download (
     local_path       TEXT NOT NULL,
     layout_root      TEXT,
     rule_directory   TEXT,
+    discovered_for   TEXT,                    -- 探测关联时的预定目录
     src_modified_utc TEXT,
     size             INTEGER,
     status           TEXT NOT NULL DEFAULT 'done',

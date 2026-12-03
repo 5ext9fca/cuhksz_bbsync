@@ -115,7 +115,8 @@ directory = "Other"
     assert relocated.read_bytes() == old.read_bytes()
     assert conflict.read_bytes() == b"user"
     relocated.unlink()
-    assert download().downloaded == 1
+    assert download().skipped == 1
+    assert store.attachments.search_downloads("slides") == [str(conflict)]
     assert download(explicit_dest=True).copied == 1
     assert (dest / "MAT3007_Opt/Lectures/slides1.pdf").is_file()
 

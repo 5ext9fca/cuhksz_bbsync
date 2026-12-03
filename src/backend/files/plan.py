@@ -20,11 +20,16 @@ class RegisteredFile:
     layout_root: str | None
     rule_directory: str | None = None
     fresh: bool = True
+    discovered_for: str | None = None
 
     @classmethod
     def from_row(cls, path, row, fresh=True):
         return cls(
-            path, row["layout_root"] if row else None, row["rule_directory"] if row else None, fresh
+            path,
+            row["layout_root"] if row else None,
+            row["rule_directory"] if row else None,
+            fresh,
+            row["discovered_for"] if row else None,
         )
 
 
@@ -41,10 +46,10 @@ def plan(source, registered, root, layout, explicit_dest=False):
     target = target_directory(root, source.folder, source.filename, layout)
     match, directory = target.match, target.path
     rule = str(match.directory) if match else None
+    previous = registered.path
     relocate = rule_relocated(
         registered, root, registered.path, directory, source.folder, rule, explicit_dest
     )
-    previous = registered.path
     usable = previous and registered.fresh and previous.is_file() and not previous.is_symlink()
     action = "download"
     if usable:

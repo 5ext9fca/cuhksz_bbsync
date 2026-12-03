@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from bbsync import placement
 from bbsync.downloader import mirror
 from bbsync.models import Attachment, Content, Course
@@ -67,6 +69,94 @@ def test_filename_collision_suffixed(tmp_path):
     assert r.downloaded == 2
     names = sorted(p.name for p in (tmp_path / "MAT3007_Opt").glob("*.pdf"))
     assert names == ["hw (2).pdf", "hw.pdf"]
+
+
+@pytest.mark.parametrize("explicit_dest", [False, True])
+def test_discover_apply_and_refresh_at_target(tmp_path, explicit_dest):
+    store = Store(":memory:")
+    content = Content("doc", "Slides", "document", modified="v1")
+    client = FakeClient([(["BB"], content)], {"doc": [Attachment("a", "slides.pdf")]})
+    root = tmp_path / "MAT3007_Opt"
+    original = root / "personal" / "slides.pdf"
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"local annotations")
+
+    def sync():
+        return mirror(client, store, COURSE, tmp_path, now=NOW, explicit_dest=explicit_dest)
+
+    result = sync()
+    target = root / "BB/slides.pdf"
+    assert (result.copied, result.archived, result.downloaded, result.failed) == (1, 1, 0, 0)
+    assert not original.exists()
+    assert (root / "archive/personal/slides.pdf").read_bytes() == b"local annotations"
+    assert sync().skipped == 1
+    assert [item["state"] for item in store.attachments.download_queue()] == ["copied"]
+    (row,) = store.attachments.local_attachments()
+    assert (row["local_path"], row["size"], row["src_modified_utc"]) == (
+        str(target),
+        len(b"local annotations"),
+        "v1",
+    )
+    assert target.read_bytes() == b"local annotations"
+    client.tree = [(["BB"], Content("doc", "Slides", "document", modified="v2"))]
+    assert sync().downloaded == 1
+    assert target.read_bytes() == b"data-a"
+    assert sync().skipped == 1
+
+
+def test_later_attachment_keeps_its_preferred_local_file(tmp_path):
+    store = Store(":memory:")
+    root = tmp_path / "MAT3007_Opt"
+    local = root / "Week2" / "slides.pdf"
+    local.parent.mkdir(parents=True)
+    local.write_bytes(b"annotated week two")
+    client = FakeClient(
+        [([week], Content(week, week, "document", modified="v1")) for week in ("Week1", "Week2")],
+        {week: [Attachment(week, "slides.pdf")] for week in ("Week1", "Week2")},
+    )
+    result = mirror(client, store, COURSE, tmp_path, now=NOW)
+    assert (result.skipped, result.downloaded, result.failed) == (1, 1, 0)
+    assert local.read_bytes() == b"annotated week two"
+    for row in store.attachments.local_attachments():
+        assert Path(row["local_path"]).parent.name == row["att_key"].split(":")[-1]
+
+
+def test_discovery_prefers_planned_path_and_excludes_archives(tmp_path):
+    store = Store(":memory:")
+    root = tmp_path / "MAT3007_Opt"
+    for directory in ("archive", "A", "Z"):
+        folder = root / directory
+        folder.mkdir(parents=True)
+        (folder / "slides.pdf").write_bytes(directory.encode())
+    (root / "archive/old.pdf").touch()
+    client = FakeClient(
+        [(["Z"], Content("doc", "Slides", "document", modified="v1"))],
+        {
+            "doc": [
+                Attachment("a", "slides.pdf"),
+                Attachment("b", "slides.pdf"),
+                Attachment("c", "old.pdf"),
+            ]
+        },
+    )
+    result = mirror(client, store, COURSE, tmp_path, now=NOW)
+    assert (result.skipped, result.copied, result.archived, result.downloaded, result.failed) == (
+        1,
+        1,
+        1,
+        1,
+        0,
+    )
+    assert not (root / "A/slides.pdf").exists()
+    assert (root / "Z/slides (2).pdf").read_bytes() == b"A"
+    assert [
+        Path(row["local_path"]).relative_to(root).as_posix()
+        for row in store.attachments.local_attachments()
+    ] == [
+        "Z/slides.pdf",
+        "Z/slides (2).pdf",
+        "Z/old.pdf",
+    ]
 
 
 def test_windows_reserved_names_are_made_safe(monkeypatch):

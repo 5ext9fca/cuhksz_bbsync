@@ -137,7 +137,8 @@ class AttachmentStore:
 
     def remember_layout(self, key, root, rule):
         self._conn.execute(
-            "UPDATE download SET layout_root=?, rule_directory=? WHERE att_key=?", (root, rule, key)
+            "UPDATE download SET layout_root=?, rule_directory=?, discovered_for=NULL WHERE att_key=?",
+            (root, rule, key),
         )
 
     def record_download(
@@ -152,17 +153,21 @@ class AttachmentStore:
         *,
         layout_root=None,
         rule_directory=None,
+        discovered_for=None,
         archive=None,
+        archive_root=None,
         origin=None,
     ) -> None:
         with self._transaction():
             self._conn.execute(
                 "INSERT INTO download(att_key, course_id, local_path, src_modified_utc, size, "
-                "status, updated_at, layout_root, rule_directory) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "status, updated_at, layout_root, rule_directory, discovered_for) "
+                "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(att_key) DO UPDATE SET local_path=excluded.local_path, "
                 "src_modified_utc=excluded.src_modified_utc, size=excluded.size, "
                 "status=excluded.status, updated_at=excluded.updated_at, "
-                "layout_root=excluded.layout_root, rule_directory=excluded.rule_directory",
+                "layout_root=excluded.layout_root, rule_directory=excluded.rule_directory, "
+                "discovered_for=excluded.discovered_for",
                 (
                     att_key,
                     course_id,
@@ -173,6 +178,7 @@ class AttachmentStore:
                     now,
                     layout_root,
                     rule_directory,
+                    discovered_for,
                 ),
             )
             if origin is not None:
@@ -181,7 +187,7 @@ class AttachmentStore:
                 self._conn.execute(
                     "INSERT INTO pending_archive(att_key, root, current_path, source, destination, identity) "
                     "VALUES(?, ?, ?, ?, ?, ?)",
-                    (att_key, layout_root, local_path, *archive),
+                    (att_key, archive_root or layout_root, local_path, *archive),
                 )
 
 

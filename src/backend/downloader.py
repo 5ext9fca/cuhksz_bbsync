@@ -7,13 +7,14 @@
 from __future__ import annotations
 
 import time
+from itertools import chain
 from pathlib import Path
 
 from .archive import resume_archive
 from .files.execute import AttachmentOrigin, execute, prepare_transfer
 from .files.plan import AttachmentSource, RegisteredFile, plan
 from .files.result import MirrorResult
-from .placement import blackboard_folder, course_base
+from .placement import CourseFiles, blackboard_folder, course_base
 
 
 def mirror(
@@ -27,17 +28,18 @@ def mirror(
             if not (base / relative).resolve().is_relative_to(base.resolve()):
                 raise ValueError(f"directory 超出课程目录: {relative}")
     root = base
+    local_files = CourseFiles(root)
     layout_root = "" if explicit_dest else str(root.absolute())
     blocked = set()
-    if not explicit_dest:
-        for entry in store.attachments.pending_archives(course.id):
-            try:
-                resume_archive(store, entry)
-                res.archived += 1
-            except (OSError, ValueError) as exc:
-                blocked.add(entry["att_key"])
-                res.failed += 1
-                res.errors.append(f"归档 {entry['source']}：{exc}")
+    archive_root = str(root.absolute()) if explicit_dest else None
+    for entry in store.attachments.pending_archives(course.id, archive_root):
+        try:
+            resume_archive(store, entry)
+            res.archived += 1
+        except (OSError, ValueError) as exc:
+            blocked.add(entry["att_key"])
+            res.failed += 1
+            res.errors.append(f"归档 {entry['source']}：{exc}")
     if contents is None:
         try:
             contents = list(client.walk_contents(course.id))
@@ -45,17 +47,9 @@ def mirror(
             res.failed += 1
             res.errors.append(f"contents {course.course_id}: {type(exc).__name__}")
             return res
-    for ancestors, content in contents:
-        if content.handler == "resource/x-bb-folder":
-            continue  # 文件夹本身无附件，跳过(也省一次请求)
-        try:
-            atts = client.list_attachments(course.id, content.id)
-        except Exception as e:  # noqa: BLE001
-            res.failed += 1
-            res.errors.append(f"attachments {content.title}: {type(e).__name__}")
-            continue
-        if not atts:
-            continue
+    deferred = []
+    batches = _attachment_batches(client, course.id, contents, res)
+    for ancestors, content, atts, exact_first in chain(batches, deferred):
         folder = blackboard_folder(base, ancestors)
         pending = []
         for att in atts:
@@ -64,25 +58,50 @@ def mirror(
             previous = Path(existing["local_path"]) if existing else None
             try:
                 fresh = not store.attachments.need_download(att_key, content.modified, None)
-                placement = plan(
-                    AttachmentSource(att_key, att.file_name, folder),
-                    RegisteredFile.from_row(previous, existing, fresh),
-                    base,
-                    layout,
-                    explicit_dest,
-                )
-                if placement.action == "skip":
-                    if (existing["layout_root"], existing["rule_directory"]) != (
-                        layout_root,
-                        placement.rule,
-                    ):
-                        store.attachments.remember_layout(att_key, layout_root, placement.rule)
-                    store.attachments.remember_origin(
-                        att_key, course.course_id or course.id, att.file_name, ancestors
-                    )
-                    res.skipped += 1
-                    continue
+                source = AttachmentSource(att_key, att.file_name, folder)
+                origin = AttachmentOrigin(course.course_id or course.id, att.file_name, ancestors)
+                registered = RegisteredFile.from_row(previous, existing, fresh)
+                placement = plan(source, registered, root, layout, explicit_dest)
                 if att_key in blocked:
+                    continue
+                if previous is None or not previous.is_file():
+                    match = local_files.find(att.file_name, placement.directory, store)
+                    if match is not None:
+                        # Give later attachments first claim on their exact destination.
+                        if exact_first and match.parent != placement.directory:
+                            deferred.append((ancestors, content, [att], False))
+                            continue
+                        at_target = match.parent == placement.directory
+                        discovered_for = None if at_target else str(placement.directory.absolute())
+                        store.attachments.record_download(
+                            att_key,
+                            course.id,
+                            str(match),
+                            content.modified,
+                            match.stat().st_size,
+                            now,
+                            layout_root=layout_root,
+                            rule_directory=placement.rule,
+                            discovered_for=discovered_for,
+                            origin=origin,
+                        )
+                        if at_target:
+                            res.skipped += 1
+                            continue
+                        previous = match
+                        registered = RegisteredFile(
+                            match, layout_root, placement.rule, discovered_for=discovered_for
+                        )
+                        placement = plan(source, registered, root, layout, explicit_dest)
+                if placement.action == "skip":
+                    current = (layout_root, placement.rule)
+                    if (
+                        registered.layout_root,
+                        registered.rule_directory,
+                    ) != current or registered.discovered_for:
+                        store.attachments.remember_layout(att_key, *current)
+                    store.attachments.remember_origin(att_key, *origin)
+                    res.skipped += 1
                     continue
                 transfer = prepare_transfer(
                     store,
@@ -94,26 +113,35 @@ def mirror(
                     previous=previous,
                     root=root,
                     layout_root=layout_root,
-                    origin=AttachmentOrigin(
-                        course.course_id or course.id, att.file_name, ancestors
-                    ),
+                    origin=origin,
                 )
-                copied = transfer.action == "copy"
-                item = store.attachments.enqueue_download(
-                    course.course_id or course.id, att.file_name
-                )
-                pending.append((item, att, transfer, copied))
+                item = store.attachments.enqueue_download(origin.course_code, att.file_name)
+                pending.append((att, transfer, item))
             except Exception as exc:
                 res.failed += 1
                 res.errors.append(f"{att.file_name}: {exc}")
-        for item, att, transfer, copied in pending:
-            _transfer_one(
-                client, store, course.id, content.id, att, item, transfer, copied, now, res
-            )
+        for att, transfer, item in pending:
+            _transfer_one(client, store, content.id, att, item, transfer, now, res)
     return res
 
 
-def _transfer_one(client, store, course_id, content_id, att, item, transfer, copied, now, res):
+def _attachment_batches(client, course_id, contents, res):
+    for ancestors, content in contents:
+        if content.handler == "resource/x-bb-folder":
+            continue  # 文件夹本身无附件，跳过(也省一次请求)
+        try:
+            atts = client.list_attachments(course_id, content.id)
+        except Exception as e:  # noqa: BLE001
+            res.failed += 1
+            res.errors.append(f"attachments {content.title}: {type(e).__name__}")
+            continue
+        if not atts:
+            continue
+        yield ancestors, content, atts, True
+
+
+def _transfer_one(client, store, content_id, att, item, transfer, now, res):
+    copied = transfer.action == "copy"
     try:
         store.attachments.start_transfer(item, copied)
         last_update = float("-inf")
@@ -127,7 +155,7 @@ def _transfer_one(client, store, course_id, content_id, att, item, transfer, cop
 
         def download(staged):
             client.download_attachment(
-                course_id, content_id, att.id, str(staged), progress=progress
+                transfer.course_id, content_id, att.id, str(staged), progress=progress
             )
 
         completed = execute(store, transfer, now, download)

@@ -5,7 +5,7 @@ from bbsync.store import Store, now_utc, parse_utc
 
 def test_memory_store_schema_version():
     s = Store(":memory:")
-    assert s.schema_version() == 8
+    assert s.schema_version() == 9
     s.close()
 
 
@@ -15,7 +15,7 @@ def test_file_store_persists_and_no_rebuild(tmp_path):
     s.scans.establish_baseline("_c1", "columns", now_utc())
     s.close()
     s2 = Store(db)
-    assert s2.schema_version() == 8
+    assert s2.schema_version() == 9
     assert s2.scans.baseline_established("_c1", "columns") is True
     s2.close()
 
@@ -56,7 +56,7 @@ def test_migration_from_v6_preserves_legacy_attachment(tmp_path):
             ("att:course:doc:slides", "course", str(source), "m", 1, "done", "now"),
         )
     store = Store(path)
-    assert store.schema_version() == 8
+    assert store.schema_version() == 9
     assert store.attachments.get_download("att:course:doc:slides")["layout_root"] is None
     assert store.attachments.search_downloads("slides") == [str(source)]
 

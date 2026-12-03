@@ -133,6 +133,7 @@ def execute(store, transfer, now, download=None):
         now,
         layout_root=t.layout_root,
         rule_directory=t.rule,
+        archive_root=str(t.root.absolute()),
         archive=t.archive,
         origin=t.origin,
     )

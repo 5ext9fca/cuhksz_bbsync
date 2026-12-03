@@ -54,6 +54,42 @@ def test_local_layout_cli(tmp_path, monkeypatch, capsys):
         assert cli.main(["files", "apply"]) == 1
 
 
+def test_apply_finishes_previously_discovered_attachment(tmp_path, monkeypatch):
+    monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
+    root = tmp_path / "CS"
+    old = root / "other" / "Lab1.pdf"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"annotated")
+    target = root / "labs/Lab1.pdf"
+    (tmp_path / "courses").mkdir()
+    (tmp_path / "courses/CS.toml").write_text(
+        f"root='{root}'\n[[rules]]\nfilename_contains='Lab'\ndirectory='labs'\n"
+    )
+    db = tmp_path / "state-v2.db"
+    with closing(Store(db)) as store:
+        store.attachments.record_download(
+            "key",
+            "CS",
+            str(old),
+            "m",
+            9,
+            "t",
+            layout_root=str(root),
+            rule_directory="labs",
+            discovered_for=str(target.parent),
+            origin=("CS", old.name, ["Content"]),
+        )
+    assert cli.main(["files", "preview", "CS"]) == 0
+    assert old.exists() and not target.exists()
+    assert cli.main(["files", "apply", "CS"]) == 0
+    assert not old.exists()
+    assert target.read_bytes() == (root / "archive/other/Lab1.pdf").read_bytes() == b"annotated"
+    with closing(Store(db)) as store:
+        row = store.attachments.get_download("key")
+        assert row["local_path"] == str(target)
+        assert row["discovered_for"] is None
+
+
 def test_missing_and_legacy_are_reported(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
     (tmp_path / "courses").mkdir()
