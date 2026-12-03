@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..archive import rule_relocated
-from ..placement import target_directory
+from ..placement import is_rules_path, target_directory
 
 
 @dataclass(frozen=True)
@@ -47,6 +47,8 @@ def plan(source, registered, root, layout, explicit_dest=False):
     match, directory = target.match, target.path
     rule = str(match.directory) if match else None
     previous = registered.path
+    if previous and is_rules_path(root, previous):
+        raise ValueError(f"附件记录占用课程配置路径：{previous}")
     relocate = rule_relocated(
         registered, root, registered.path, directory, source.folder, rule, explicit_dest
     )

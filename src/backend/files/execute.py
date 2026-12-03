@@ -109,7 +109,7 @@ def execute(store, transfer, now, download=None):
             download(staged)
         size = staged.stat().st_size
         target = t.target or available_target(
-            t.directory, t.filename, store, t.key, t.previous, staged
+            t.directory, t.filename, store, t.key, t.previous, staged, t.root
         )
         owner = store.attachments.path_owner(str(target))
         if target == t.previous and owner == t.key and not target.is_symlink():

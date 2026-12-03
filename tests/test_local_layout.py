@@ -16,10 +16,11 @@ def test_local_layout_cli(tmp_path, monkeypatch, capsys):
         "bbsync.cli_account._authed", lambda: (_ for _ in ()).throw(AssertionError("offline"))
     )
     root = tmp_path / "material"
-    (tmp_path / "courses").mkdir()
-    config = tmp_path / "courses/CS.toml"
+    (tmp_path / "config.toml").write_text(f"[download]\ndest='{tmp_path.as_posix()}'")
+    root.mkdir(exist_ok=True)
+    config = root / "rules.toml"
     config.write_text(
-        f"root = '{root}'\n[[rules]]\nfilename_contains=['unused', 'Lab1']\ndirectory='labs/1'\n"
+        "course_id = 'CS'\n[[rules]]\nfilename_contains=['unused', 'Lab1']\ndirectory='labs/1'\n"
     )
     db = tmp_path / "state-v2.db"
     for index in (1, 2):
@@ -61,9 +62,10 @@ def test_apply_finishes_previously_discovered_attachment(tmp_path, monkeypatch):
     old.parent.mkdir(parents=True)
     old.write_bytes(b"annotated")
     target = root / "labs/Lab1.pdf"
-    (tmp_path / "courses").mkdir()
-    (tmp_path / "courses/CS.toml").write_text(
-        f"root='{root}'\n[[rules]]\nfilename_contains='Lab'\ndirectory='labs'\n"
+    (tmp_path / "config.toml").write_text(f"[download]\ndest='{tmp_path.as_posix()}'")
+    root.mkdir(exist_ok=True)
+    (root / "rules.toml").write_text(
+        "course_id='CS'\n[[rules]]\nfilename_contains='Lab'\ndirectory='labs'\n"
     )
     db = tmp_path / "state-v2.db"
     with closing(Store(db)) as store:
@@ -92,9 +94,11 @@ def test_apply_finishes_previously_discovered_attachment(tmp_path, monkeypatch):
 
 def test_missing_and_legacy_are_reported(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
-    (tmp_path / "courses").mkdir()
-    (tmp_path / "courses/CS.toml").write_text(
-        "[[rules]]\nfilename_contains='lab'\ndirectory='labs'"
+    root = tmp_path / "CS"
+    (tmp_path / "config.toml").write_text(f"[download]\ndest='{tmp_path.as_posix()}'")
+    root.mkdir(exist_ok=True)
+    (root / "rules.toml").write_text(
+        "course_id='CS'\n[[rules]]\nfilename_contains='lab'\ndirectory='labs'"
     )
     old = tmp_path / "lab.pdf"
     old.touch()
@@ -112,11 +116,11 @@ def test_resume_interrupted_archive(tmp_path, monkeypatch, online):
 
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
     root = tmp_path / "files"
-    (tmp_path / "courses").mkdir()
-    (tmp_path / "courses/CS.toml").write_text(
-        f"root='{root}'\n[[rules]]\nfilename_contains='lab'\ndirectory='labs'\n"
+    (tmp_path / "config.toml").write_text(f"[download]\ndest='{tmp_path.as_posix()}'")
+    root.mkdir(exist_ok=True)
+    (root / "rules.toml").write_text(
+        "course_id='CS'\n[[rules]]\nfilename_contains='lab'\ndirectory='labs'\n"
     )
-    root.mkdir()
     old = root / "lab.pdf"
     old.write_bytes(b"original")
     with closing(Store(tmp_path / "state-v2.db")) as store:
@@ -133,7 +137,9 @@ def test_resume_interrupted_archive(tmp_path, monkeypatch, online):
         assert cli.main(["files", "apply"]) == 3
     assert old.exists()
     new_root = tmp_path / "new"
-    (tmp_path / "courses/CS.toml").write_text(f"root='{new_root}'")
+    new_root.mkdir()
+    (root / "rules.toml").unlink()
+    (new_root / "rules.toml").write_text("course_id='CS'")
     if online:
         with closing(Store(tmp_path / "state-v2.db")) as store:
             result = mirror(

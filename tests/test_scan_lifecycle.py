@@ -281,10 +281,12 @@ def test_configured_course_excluded_from_scan_is_mirrored(tmp_path, monkeypatch)
 
     paths = AppPaths(tmp_path)
     paths.ensure_dirs()
-    paths.config_path.write_text('[scan]\nexclude=["DEMO"]')
+    paths.config_path.write_text(
+        f'[scan]\nexclude=["DEMO"]\n[download]\ndest="{tmp_path.as_posix()}"'
+    )
     courses = paths.root / "courses"
     courses.mkdir(exist_ok=True)
-    (courses / "DEMO101.toml").write_text("")
+    (courses / "rules.toml").write_text("course_id='DEMO101'")
     client = FixtureClient()
     client.get_me = lambda: SimpleNamespace(id=UID)
     monkeypatch.setattr(sync, "load_credentials", lambda: None)
@@ -311,7 +313,8 @@ def test_sync_reuses_only_complete_trees(tmp_path, monkeypatch, interrupted):
     paths = AppPaths(tmp_path)
     directory = tmp_path / "courses"
     directory.mkdir()
-    (directory / "DEMO101.toml").touch()
+    paths.config_path.write_text(f"[download]\ndest='{tmp_path.as_posix()}'")
+    (directory / "rules.toml").write_text("course_id='DEMO101'")
     client = FixtureClient()
     client.get_me = Mock(return_value=SimpleNamespace(id=UID))
     client.list_courses = Mock(wraps=client.list_courses)

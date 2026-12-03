@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .archive import resume_archive
 from .config import AppPaths, load_config
-from .course_layout import load_course_layout
+from .course_layout import CourseLayouts
 from .files.execute import execute as execute_transfer
 from .files.execute import prepare_transfer
 from .files.plan import AttachmentSource, RegisteredFile, plan
@@ -76,7 +76,7 @@ def placement(row, store, root, layout, reserved):
         raise ValueError(f"目标目录包含链接或越界 {directory}")
     if any(p.exists() and not p.is_dir() for p in (directory, *directory.parents)):
         raise ValueError(f"目标目录被文件占用 {directory}")
-    target = available_target(directory, original, store, key, source, source, reserved)
+    target = available_target(directory, original, store, key, source, source, root, reserved)
     reserved.add(target)
     transfer = prepare_transfer(
         store,
@@ -115,16 +115,20 @@ def _layout(paths, store, args):
     reserved = set()
     planned = []
     outcome = RunResult()
+    layouts = CourseLayouts(config.download.dest)
+    outcome.errors.extend(layouts.errors)
+    for error in layouts.errors:
+        print(redact(error))
     for course, rows in local_courses(store, args.course):
         result = MirrorResult()
         try:
-            layout = load_course_layout(paths.root / "courses", course.course_id)
+            layout = layouts.lookup(course.course_id)
         except (ValueError, OSError, TypeError) as exc:
             outcome.courses[course.id] = result
             print(redact(f"{course.course_id}：{exc}"))
             result.failed += len(rows)
             continue
-        if args.course is None and layout is None:
+        if layout is None and (args.course is None or layouts.errors):
             continue
         outcome.courses[course.id] = result
         root = course_base(course, config.download.dest, layout).absolute()

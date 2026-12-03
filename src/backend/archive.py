@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .filenames import candidates, digest
+from .placement import is_rules_path
 
 
 class ArchiveAction(NamedTuple):
@@ -75,7 +76,8 @@ def finish_archive(store, key, root, current, source, destination, identity):
     source, destination = Path(source), Path(destination)
     expected, checksum = identity.rsplit(":", 1)
     if not (
-        _inside(root, source)
+        not is_rules_path(root, source)
+        and _inside(root, source)
         and _inside(root, current)
         and current.is_file()
         and _inside(root, destination.parent)

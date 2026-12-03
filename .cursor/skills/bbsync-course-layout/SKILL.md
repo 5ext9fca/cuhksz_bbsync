@@ -22,14 +22,14 @@ for ancestors, item in client.walk_contents(course.id):
         print(ancestors, item.title, att.file_name)
 ```
 
-`course.id` 用于 API 请求，`course.course_id` 用于配置匹配。例如 BB 返回 `ECE401626103864` 时，项目文件名应为 `courses/ECE401626103864.toml`。加载器只支持完整标识或英文冒号前缀，忽略大小写；数字后缀是标识的一部分。若登录或遍历失败，可依据已有材料起草，并标明线上核对范围。
+`course.id` 用于 API 请求，`course.course_id` 用于配置匹配。例如 BB 返回 `ECE401626103864` 时，在下载目录的直接子目录（例如 `~/Course/ECE4016/`）中创建 `rules.toml`，写入完整标识。加载器只支持完整标识或英文冒号前缀，忽略大小写；数字后缀是标识的一部分。若登录或遍历失败，可依据已有材料起草，并标明线上核对范围。
 
 ## 编写规则
 
 沿用该课程已有 TOML 和本地目录命名。根据 BB 祖先目录、条目标题和已有文件位置判断用途，再选择能在**附件文件名**中实际命中的子串。例如：
 
 ```toml
-root = "~/Course/ECE4016"
+course_id = "ECE401626103864"
 rules = [
   { filename_contains = "assignment1_details", directory = "Assignments/dnsresolver" },
   { filename_contains = "Assignment", directory = "Assignments" },
@@ -40,6 +40,6 @@ rules = [
 
 ## 验证与交付
 
-用 `bbsync.config.load_course_layout(Path("courses"), course.course_id)` 读取生成的配置，核对根目录。逐条对在线附件模拟下载器的匹配顺序，查看目标目录是否符合 BB 条目用途；再用现有本地文件抽查，尤其关注多个实验共用的命名、规则重叠和回退目录。校验只需附件元数据。
+用 `bbsync.course_layout.CourseLayouts(config.download.dest).lookup(course.course_id)` 读取生成的配置，核对根目录。逐条对在线附件模拟下载器的匹配顺序，查看目标目录是否符合 BB 条目用途；再用现有本地文件抽查，尤其关注多个实验共用的命名、规则重叠和回退目录。校验只需附件元数据。
 
-交付时给出完整课程标识、配置路径、规则命中数与回退数，注明漏查或仍有歧义的条目。需要本机生效时，将这一份已验证的配置同步到 `AppPaths().root / "courses"`（默认 `~/.bbsync/courses/`，支持 `BBSYNC_HOME`），用同一完整标识重新加载并核对内容。
+交付时给出完整课程标识、配置路径、规则命中数与回退数，注明漏查或仍有歧义的条目。

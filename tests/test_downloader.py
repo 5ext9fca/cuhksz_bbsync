@@ -171,19 +171,21 @@ def test_online_and_offline_choose_same_paths(tmp_path, monkeypatch):
 
     from bbsync import cli
     from bbsync.config import AppPaths
-    from bbsync.course_layout import load_course_layout
+    from bbsync.course_layout import CourseLayouts
 
     paths = AppPaths(tmp_path)
     paths.ensure_dirs()
-    directory = paths.root / "courses"
-    directory.mkdir(exist_ok=True)
-    (directory / "MAT3007.toml").write_text("[[rules]]\nfilename_contains='hw'\ndirectory='work'")
-    layout = load_course_layout(directory, COURSE.course_id)
+    online = tmp_path / "online"
+    directory = online / "MAT3007_Opt"
+    directory.mkdir(parents=True)
+    (directory / "rules.toml").write_text(
+        "course_id='MAT3007'\n[[rules]]\nfilename_contains='hw'\ndirectory='work'"
+    )
+    layout = CourseLayouts(online).lookup(COURSE.course_id)
     client = FakeClient(
         [([key], Content(key, key, "document", modified="m")) for key in ("a", "b")],
         {key: [Attachment(key, "hw.pdf")] for key in ("a", "b")},
     )
-    online = tmp_path / "online"
     with closing(Store()) as store:
         assert mirror(client, store, COURSE, online, now=NOW, layout=layout).downloaded == 2
         expected = {
@@ -195,6 +197,7 @@ def test_online_and_offline_choose_same_paths(tmp_path, monkeypatch):
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
     with closing(Store(paths.db_path)) as store:
         assert mirror(client, store, COURSE, offline, now=NOW).downloaded == 2
+        (offline / "MAT3007_Opt/rules.toml").write_bytes((directory / "rules.toml").read_bytes())
         assert cli.main(["files", "preview"]) == cli.main(["files", "apply"]) == 0
         assert {
             r["att_key"]: Path(r["local_path"]).relative_to(offline)

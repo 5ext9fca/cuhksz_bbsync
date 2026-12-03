@@ -48,7 +48,8 @@ class CourseFiles:
                 name for name in directories if folder / name != self.root / "archive"
             )
             for name in filenames:
-                paths[name].append(folder / name)
+                if not is_rules_path(self.root, folder / name):
+                    paths[name].append(folder / name)
         return paths
 
     def find(self, filename, directory, store):
@@ -65,9 +66,14 @@ class CourseFiles:
         return None
 
 
-def available_target(folder, filename, store, key, previous, source, reserved=()):
+def is_rules_path(root, path):
+    return path.parent == root and path.name.casefold() == "rules.toml"
+
+
+def available_target(folder, filename, store, key, previous, source, root, reserved=()):
     if (
         previous
+        and not is_rules_path(root, previous)
         and previous.parent == folder
         and store.attachments.path_owner(str(previous)) == key
         and not previous.is_symlink()
@@ -77,7 +83,8 @@ def available_target(folder, filename, store, key, previous, source, reserved=()
     original = folder / _safe(filename)
     for target in candidates(original):
         if (
-            target in reserved
+            is_rules_path(root, target)
+            or target in reserved
             or target.is_symlink()
             or store.attachments.path_owner(str(target))
             or store.attachments.is_pending_archive_path(str(target))

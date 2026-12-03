@@ -70,30 +70,48 @@ class CourseLayout:
         return None
 
 
-def load_course_layout(directory: Path, course_id: str) -> CourseLayout | None:
-    if not directory.exists():
+def rule_files(directory):
+    return sorted(Path(directory).glob("*/rules.toml"))
+
+
+def read_rules(path):
+    if path.is_symlink() or path.parent.is_symlink():
+        raise ValueError(f"课程配置路径包含符号链接：{path}")
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    if not isinstance(data.get("course_id"), str) or not data["course_id"].strip():
+        raise ValueError(f"{path}: course_id 必须是非空字符串")
+    return data
+
+
+class CourseLayouts:
+    def __init__(self, directory):
+        self.entries = {}
+        self.errors = []
+        for path in rule_files(directory):
+            try:
+                data = read_rules(path)
+            except (ValueError, OSError) as exc:
+                self.errors.append(str(exc))
+                continue
+            self.entries.setdefault(data["course_id"].casefold(), []).append((path, data))
+
+    def lookup(self, course_id):
+        for key in (course_id, course_id.partition(":")[0]):
+            matches = self.entries.get(key.casefold(), [])
+            if len(matches) > 1:
+                paths = "、".join(str(path) for path, _ in matches)
+                raise ValueError(f"课程配置重名：{paths}")
+            if matches:
+                return parse_layout(*matches[0])
         return None
-    files = list(directory.glob("*.toml"))
-    for key in (course_id, course_id.partition(":")[0]):
-        matches = [p for p in files if p.stem.casefold() == key.casefold()]
-        if matches:
-            break
-    else:
-        return None
-    if len(matches) != 1:
-        raise ValueError(f"课程配置重名: {matches}")
-    path = matches[0]
-    with path.open("rb") as f:
-        try:
-            data = tomllib.load(f)
-        except tomllib.TOMLDecodeError as e:
-            raise ValueError(f"{path}: {e}") from e
-    root = None
+
+
+def parse_layout(path, data):
     if "root" in data:
-        value = data["root"]
-        if not isinstance(value, str) or not Path(value).expanduser().is_absolute():
-            raise ValueError(f"{path}: root 必须是绝对路径或 ~/ 路径")
-        root = Path(value).expanduser()
+        raise ValueError(f"{path}: 请移除 root，课程根目录由文件位置决定")
     rules = []
     if not isinstance(data.get("rules", []), list):
         raise TypeError(f"{path}: rules 必须是规则列表")
@@ -131,4 +149,4 @@ def load_course_layout(directory: Path, course_id: str) -> CourseLayout | None:
         except (ValueError, re.error) as exc:
             raise ValueError(f"{location}: {exc}") from exc
         rules.append(compiled_rule)
-    return CourseLayout(root, rules)
+    return CourseLayout(path.parent, rules)

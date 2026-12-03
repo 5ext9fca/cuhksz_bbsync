@@ -140,11 +140,13 @@ def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
     monkeypatch.setattr(sync, "mirror", mirror)
     assert sync.run_online(paths, "sync").state == "ok"
     folder = tmp_path / "courses"
-    folder.mkdir(exist_ok=True)
-    (folder / "BAD.toml").write_text("root = false")
-    (folder / "GOOD.toml").write_text("")
+    paths.config_path.write_text(f"[download]\ndest='{folder.as_posix()}'")
+    for code in ("BAD", "GOOD"):
+        (folder / code).mkdir(parents=True)
+    (folder / "BAD/rules.toml").write_text("course_id='BAD'\nroot=false")
+    (folder / "GOOD/rules.toml").write_text("course_id='GOOD'")
     result = sync.run_online(paths, "sync")
-    assert result.state == "partial" and "BAD.toml" in render_run(result)
+    assert result.state == "partial" and "rules.toml" in render_run(result)
     assert seen == ["GOOD"]
 
     def scan_failure(*args, **kwargs):
@@ -160,6 +162,6 @@ def test_sync_continues_after_invalid_course(tmp_path, monkeypatch):
     with closing(Store(paths.db_path)) as store:
         report = store.reports.online_report()
         assert (report["kind"], report["state"]) == ("daemon", "partial")
-        (folder / "GOOD.toml").write_text("root = false")
+        (folder / "GOOD/rules.toml").write_text("course_id='GOOD'\nroot=false")
         assert sync.run_online(paths, "sync").state == "failed"
         assert store.reports.online_report()["state"] == "failed"

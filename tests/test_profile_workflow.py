@@ -45,12 +45,13 @@ def test_profile_workflow(tmp_path, monkeypatch, capsys):
     paths = AppPaths(tmp_path)
     root = tmp_path / "handouts"
     paths.ensure_dirs()
+    paths.config_path.write_text(f"[download]\ndest='{tmp_path.as_posix()}'")
     legacy = tmp_path / "state.db"
     legacy.write_bytes(b"existing profile")
     package = tmp_path / "config.zip"
     with zipfile.ZipFile(package, "w") as archive:
         archive.writestr("manifest.json", '{"version":1}')
-        archive.writestr("courses/CS.toml", f"root='{root}'")
+        archive.writestr("courses/CS.toml", f"root='{root.as_posix()}'")
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
     assert cli.main(["config", "import", str(package)]) == 0
     client = Blackboard()
@@ -70,7 +71,7 @@ def test_profile_workflow(tmp_path, monkeypatch, capsys):
     assert sent == ["新作业: Urgent"]
     assert cli.main(["done", "col:a:first"]) == 0
 
-    with (paths.root / "courses/CS.toml").open("a") as config:
+    with (root / "rules.toml").open("a") as config:
         config.write("\n[[rules]]\nfilename_contains='lab'\ndirectory='labs'\n")
     assert cli.main(["files", "preview"]) == 0
     assert not (root / "labs").exists()

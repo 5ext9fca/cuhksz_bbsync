@@ -4,7 +4,7 @@ import pytest
 
 from bbsync import sync
 from bbsync.cli_online import cmd_download, format_courses
-from bbsync.course_layout import load_course_layout
+from bbsync.course_layout import CourseLayouts
 from bbsync.downloader import mirror
 from bbsync.models import Attachment, Content, Course
 from bbsync.store import Store
@@ -13,8 +13,8 @@ from bbsync.sync import pick_course
 NOW = "2026-06-28T00:00:00.000Z"
 
 
-def run_download(client, store, course, dest, *, now, paths=None, explicit_dest=False):
-    layout = load_course_layout(paths.root / "courses", course.course_id) if paths else None
+def run_download(client, store, course, dest, *, now, explicit_dest=False):
+    layout = CourseLayouts(dest).lookup(course.course_id)
     return mirror(client, store, course, dest, now=now, layout=layout, explicit_dest=explicit_dest)
 
 
@@ -61,25 +61,21 @@ def test_run_download_summary(tmp_path):
 
 
 def test_course_layout_reorganizes_existing_download(tmp_path, monkeypatch):
-    from bbsync.config import AppPaths
-
-    paths = AppPaths(tmp_path)
-    courses = paths.root / "courses"
-    courses.mkdir()
     store = Store(":memory:")
     course = _course("MAT3007:Opt")
     client = DLClient()
     dest = tmp_path / "default"
 
     def download(**kwargs):
-        return run_download(client, store, course, dest, now=NOW, paths=paths, **kwargs)
+        return run_download(client, store, course, dest, now=NOW, **kwargs)
 
     download()
     old = dest / "MAT3007_Opt/Content/slides1.pdf"
-    root = tmp_path / "mapped"
-    config = courses / "mat3007.toml"
+    root = dest / "mapped"
+    root.mkdir()
+    config = root / "rules.toml"
     config.write_text(
-        f'root = "{root.as_posix()}"\n'
+        'course_id = "mat3007"\n'
         + """
 [[rules]]
 filename_contains = ["unused", "SLIDES"]
@@ -123,14 +119,14 @@ directory = "Other"
 
 @pytest.mark.parametrize("folder", ["../outside", "/absolute", "C:/outside"])
 def test_invalid_course_rule_directory(tmp_path, folder):
-    from bbsync.course_layout import load_course_layout
-
-    (tmp_path / "ECE3200.toml").write_text(
-        f'[[rules]]\nfilename_contains = "lecture"\ndirectory = "{folder}"'
+    (tmp_path / "ECE3200").mkdir()
+    (tmp_path / "ECE3200/rules.toml").write_text(
+        'course_id = "ECE3200"\n'
+        + f'[[rules]]\nfilename_contains = "lecture"\ndirectory = "{folder}"'
     )
-    assert load_course_layout(tmp_path, "ECE32001") is None
-    with pytest.raises(ValueError, match=r"ECE3200.toml.*directory"):
-        load_course_layout(tmp_path, "ece3200:Signals")
+    assert CourseLayouts(tmp_path).lookup("ECE32001") is None
+    with pytest.raises(ValueError, match=r"rules.toml.*directory"):
+        CourseLayouts(tmp_path).lookup("ece3200:Signals")
 
 
 def test_download_entry_uses_course_config(tmp_path, monkeypatch, capsys):
@@ -143,11 +139,12 @@ def test_download_entry_uses_course_config(tmp_path, monkeypatch, capsys):
     client.get_me = lambda: SimpleNamespace(id="u")
     client.list_courses = lambda _: [course]
     paths = AppPaths(tmp_path)
-    directory = paths.root / "courses"
-    directory.mkdir()
+    directory = tmp_path / "Course/MAT3007"
+    directory.mkdir(parents=True)
+    paths.config_path.write_text("[download]\ndest='~/Course'")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    (directory / "MAT3007.toml").write_text('root = "~/Course/MAT3007"')
+    (directory / "rules.toml").write_text('course_id = "MAT3007"')
     monkeypatch.setenv("BBSYNC_HOME", str(tmp_path))
     monkeypatch.setattr(sync, "load_credentials", lambda: None)
     monkeypatch.setattr(sync, "authenticated_client", lambda *_: client)
@@ -159,12 +156,9 @@ def test_download_entry_uses_course_config(tmp_path, monkeypatch, capsys):
 
 
 def test_regex_download_uses_numbered_directory(tmp_path):
-    from bbsync.config import AppPaths
-
-    paths = AppPaths(tmp_path)
-    courses = tmp_path / "courses"
+    courses = tmp_path / "MAT3007"
     courses.mkdir()
-    (courses / "MAT3007.toml").write_text("""
+    (courses / "rules.toml").write_text("""course_id = "MAT3007"
 [[rules]]
 filename_regex = '^SLIDES(?P<num>[0-9]+)'
 directory = 'Labs/Lab{num}'
@@ -172,7 +166,7 @@ directory = 'Labs/Lab{num}'
 filename_contains = 'slides'
 directory = 'Other'
 """)
-    run_download(DLClient(), Store(":memory:"), _course("MAT3007"), tmp_path, now=NOW, paths=paths)
+    run_download(DLClient(), Store(":memory:"), _course("MAT3007"), tmp_path, now=NOW)
     assert (tmp_path / "MAT3007/Labs/Lab1/slides1.pdf").read_bytes() == b"x"
 
 
@@ -186,44 +180,38 @@ directory = 'Other'
     ],
 )
 def test_invalid_regex_rule(tmp_path, pattern, folder):
-    from bbsync.course_layout import load_course_layout
-
-    (tmp_path / "X.toml").write_text(
-        f"[[rules]]\nfilename_regex = '{pattern}'\ndirectory = '{folder}'"
+    (tmp_path / "X").mkdir()
+    (tmp_path / "X/rules.toml").write_text(
+        'course_id = "X"\n' + f"[[rules]]\nfilename_regex = '{pattern}'\ndirectory = '{folder}'"
     )
-    with pytest.raises(ValueError, match=r"X.toml: rules\[1\]"):
-        load_course_layout(tmp_path, "X")
+    with pytest.raises(ValueError, match=r"rules.toml: rules\[1\]"):
+        CourseLayouts(tmp_path).lookup("X")
 
 
 def test_regex_capture_cannot_inject_path(tmp_path):
-    from bbsync.course_layout import load_course_layout
-
-    (tmp_path / "X.toml").write_text(
-        "[[rules]]\nfilename_regex = '(?P<name>.+)'\ndirectory = '{name}'"
+    (tmp_path / "X").mkdir()
+    (tmp_path / "X/rules.toml").write_text(
+        'course_id = "X"\n' + "[[rules]]\nfilename_regex = '(?P<name>.+)'\ndirectory = '{name}'"
     )
-    layout = load_course_layout(tmp_path, "X")
+    layout = CourseLayouts(tmp_path).lookup("X")
     with pytest.raises(ValueError, match="directory"):
         layout.match_directory("../outside")
 
 
 @pytest.fixture
 def archive_course(tmp_path):
-    from bbsync.config import AppPaths
-
-    paths = AppPaths(tmp_path)
-    directory = tmp_path / "courses"
-    directory.mkdir()
     course = _course("MAT3007")
     root = tmp_path / course.course_id
+    root.mkdir()
     store = Store(tmp_path / "test.db")
     client = DLClient()
 
     def sync(folder=None, **kwargs):
-        text = f'root = "{root.as_posix()}"\n'
+        text = 'course_id = "mat3007"\n'
         if folder:
             text += f'[[rules]]\nfilename_contains = "slides"\ndirectory = "{folder}"'
-        (directory / "MAT3007.toml").write_text(text)
-        return run_download(client, store, course, tmp_path, now=NOW, paths=paths, **kwargs)
+        (root / "rules.toml").write_text(text)
+        return run_download(client, store, course, tmp_path, now=NOW, **kwargs)
 
     sync()
     return root, store, client, sync
@@ -362,8 +350,6 @@ def test_cross_device_archive_recovers_after_copy(archive_course, monkeypatch):
 def test_pending_archive_recovers_under_original_root_after_config_change(
     archive_course, monkeypatch
 ):
-    from bbsync.config import AppPaths
-
     root, store, client, sync = archive_course
 
     def interrupt(*args):
@@ -373,9 +359,10 @@ def test_pending_archive_recovers_under_original_root_after_config_change(
         patch.setattr("bbsync.files.execute.finish_archive", interrupt)
         assert sync("Lectures").failed == 1
     new_root = root.parent / "new"
-    paths = AppPaths(root.parent)
-    (paths.root / "courses/MAT3007.toml").write_text(f'root="{new_root.as_posix()}"')
-    result = run_download(client, store, _course("MAT3007"), paths.root, now=NOW, paths=paths)
+    new_root.mkdir()
+    (root / "rules.toml").unlink()
+    (new_root / "rules.toml").write_text("course_id='MAT3007'")
+    result = run_download(client, store, _course("MAT3007"), root.parent, now=NOW)
     assert (result.archived, result.copied, result.failed) == (1, 1, 0)
     assert (root / "archive/Content/slides1.pdf").read_bytes() == b"x"
     assert store.attachments.search_downloads("slides") == [str(new_root / "Content/slides1.pdf")]
@@ -383,22 +370,57 @@ def test_pending_archive_recovers_under_original_root_after_config_change(
 
 @pytest.mark.parametrize("value", ["[]", "['ok', 1]", "['  ']", "''"])
 def test_invalid_contains_keywords(tmp_path, value):
-    from bbsync.course_layout import load_course_layout
-
-    (tmp_path / "X.toml").write_text(f"[[rules]]\nfilename_contains={value}\ndirectory='.'")
-    with pytest.raises(ValueError, match=r"X.toml: rules\[1\].filename_contains"):
-        load_course_layout(tmp_path, "X")
+    (tmp_path / "X").mkdir()
+    (tmp_path / "X/rules.toml").write_text(
+        'course_id = "X"\n' + f"[[rules]]\nfilename_contains={value}\ndirectory='.'"
+    )
+    with pytest.raises(ValueError, match=r"rules.toml: rules\[1\].filename_contains"):
+        CourseLayouts(tmp_path).lookup("X")
 
 
 def test_literal_keywords(tmp_path):
-    from bbsync.course_layout import load_course_layout
-
-    (tmp_path / "X.toml").write_text(
-        "[[rules]]\nfilename_contains=['straße', 'a2.pdf', 'Assignment ']\ndirectory='.'"
+    (tmp_path / "X").mkdir()
+    (tmp_path / "X/rules.toml").write_text(
+        'course_id = "X"\n'
+        + "[[rules]]\nfilename_contains=['straße', 'a2.pdf', 'Assignment ']\ndirectory='.'"
     )
-    layout = load_course_layout(tmp_path, "X")
+    layout = CourseLayouts(tmp_path).lookup("X")
     assert layout is not None
     for name in ("STRASSE", "a2.pdf", "Assignment 1"):
         assert str(layout.match_directory(name)) == "."
     for name in ("a2Xpdf", "Assignments"):
         assert layout.match_directory(name) is None
+
+
+def test_course_id_lookup_prioritizes_exact_then_reports_ambiguity(tmp_path):
+    for folder, key in (("short", "CS"), ("current", "cs:signals"), ("another", "cs")):
+        directory = tmp_path / folder
+        directory.mkdir()
+        (directory / "rules.toml").write_text(f"course_id='{key}'")
+    layouts = CourseLayouts(tmp_path)
+    assert layouts.lookup("CS:Signals").root == tmp_path / "current"
+    with pytest.raises(ValueError) as exc:
+        layouts.lookup("CS:Other")
+    assert "short" in str(exc.value) and "another" in str(exc.value)
+
+
+def test_remote_rules_attachment_cannot_be_adopted_as_config(tmp_path):
+    root = tmp_path / "short"
+    root.mkdir()
+    config = root / "rules.toml"
+    data = b"course_id='CS'\n"
+    config.write_bytes(data)
+    client = DLClient()
+    client.walk_contents = lambda _: [([], Content("item", "item", "document", modified="v1"))]
+    client.list_attachments = lambda *_: [Attachment("_a1", "rules.toml")]
+    result = mirror(
+        client,
+        Store(":memory:"),
+        _course("CS"),
+        tmp_path,
+        now=NOW,
+        layout=CourseLayouts(tmp_path).lookup("CS"),
+    )
+    assert result.downloaded == 1
+    assert (root / "rules (2).toml").read_bytes() == b"x"
+    assert config.read_bytes() == data

@@ -4,7 +4,7 @@ from contextlib import closing
 
 from .bbclient import BbClient
 from .config import load_config, make_course_filter
-from .course_layout import load_course_layout
+from .course_layout import CourseLayouts
 from .downloader import mirror
 from .locking import lock
 from .logging_setup import redact
@@ -91,16 +91,17 @@ def _record_course(store, course, result, outcome):
     )
 
 
-def _sync_courses(client, store, paths, cfg, outcome, discovery):
-    directory = paths.root / "courses"
-    if not any(directory.glob("*.toml")):
+def _sync_courses(client, store, cfg, outcome, discovery):
+    layouts = CourseLayouts(cfg.download.dest)
+    outcome.errors.extend(layouts.errors)
+    if not layouts.entries:
         return
     for course in discovery.roster():
         if not course.is_active:
             continue
         code = course.course_id or course.id
         try:
-            layout = load_course_layout(directory, code)
+            layout = layouts.lookup(code)
             if layout is None:
                 continue
             result = mirror(
@@ -151,7 +152,10 @@ def run_online(paths, kind, *, ref=None, dest=None):
             if kind == "pull":
                 course = pick_course([c for c in discovery.roster() if c.is_active], ref)
                 code = course.course_id or course.id
-                layout = load_course_layout(paths.root / "courses", code)
+                layouts = CourseLayouts(cfg.download.dest)
+                layout = layouts.lookup(code)
+                if layout is None and layouts.errors:
+                    raise ValueError("\n".join(layouts.errors))
                 from .placement import course_base
 
                 base = course_base(course, dest or cfg.download.dest, layout, bool(dest))
@@ -181,7 +185,7 @@ def run_online(paths, kind, *, ref=None, dest=None):
                 except Exception as exc:
                     outcome.errors.append(redact(f"扫描失败：{exc}"))
                 if kind != "scan":
-                    _sync_courses(client, store, paths, cfg, outcome, discovery)
+                    _sync_courses(client, store, cfg, outcome, discovery)
         except Exception as exc:
             outcome.errors.append(redact(str(exc)))
         finally:

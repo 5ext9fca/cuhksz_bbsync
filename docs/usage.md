@@ -31,10 +31,10 @@ bbsync daemon uninstall
 
 ## 按课程保存课件
 
-在 `~/.bbsync/courses/ECE3200.toml` 中配置本机目录。如果设置了 `BBSYNC_HOME`，就在它下面创建 `courses/`。文件名按完整 Blackboard 课程标识或冒号前的课程代码匹配，忽略大小写，完整标识优先。
+在全局配置 `config.toml` 的 `[download]` 下设置 `dest = "~/Course"`，然后在课程目录中创建 `~/Course/ECE3200/rules.toml`。程序只查找下载目录的直接子目录，通过 `course_id` 匹配 Blackboard 标识，忽略大小写。完整标识优先，也支持英文冒号前的课程代码。
 
 ```toml
-root = "~/Course/ECE3200"
+course_id = "ECE320026103682"
 
 [[rules]]
 filename_contains = "Lecture"
@@ -57,7 +57,9 @@ filename_regex = '(?<![a-z0-9])Lab\s*(?P<num>[0-9]+)(?![a-z0-9])'
 directory = "Labs/Lab{num}"
 ```
 
-`root` 和 `rules` 均可省略。没有指定课程根目录时，使用全局下载目录下的课程子目录。下载命令的 `--dest` 可临时指定这个父目录，分类规则仍然生效。
+`rules` 可省略。手动下载未配置的课程时，以 Blackboard 标识命名课程子目录。`files pull --dest` 临时更换下载父目录，同时使用全局下载目录中找到的分类规则。
+
+升级时，将旧 `courses/<标识>.toml` 移到原 `root` 指向的课程目录，更名为 `rules.toml`，并将 `root` 替换为 `course_id = "<标识>"`。将全局 `download.dest` 设为这些课程目录的父目录。
 
 首次同步附件或已登记的本地文件丢失时，会在当前课程目录内按完整文件名查找，优先采用预定下载位置的同名文件。文件名匹配后，同步会直接使用本地文件并立即应用课程布局。文件已就位时跳过；位于其他目录时，将本地内容复制到目标位置，把原件移入课程根目录的 `archive/`，并将附件登记到新路径。探测会跳过课程根目录的 `archive/`、符号链接和已关联其他附件的文件。以后远端版本变化时，会更新目标位置的文件。
 
@@ -104,9 +106,9 @@ directory = "Labs/Lab{num}"
 
 ## 配置快照
 
-运行 `bbsync config export backup.zip` 备份当前配置目录中的全局配置和课程 TOML。
+运行 `bbsync config export backup.zip` 备份全局配置和下载目录下各门课的 `rules.toml`。
 在目标机器运行 `bbsync config import backup.zip` 合并恢复。本机独有课程会保留，已有文件内容相同时跳过。
-覆盖前会要求确认，脚本可在命令末尾加 `--yes`。快照保留注释和原始路径，迁移后请检查绝对下载路径。
+覆盖前会要求确认，脚本可在命令末尾加 `--yes`。导入按生效的 `download.dest` 恢复课程子目录，快照内的全局配置优先。支持导入旧版快照，旧 `root` 的末级目录名用作课程目录名。跨机器导入前请核对全局配置里的绝对路径。
 看板端口变更需重启生效。账号、会话、数据库和下载内容均独立于快照。
 
 ## 离线预览与整理课件
